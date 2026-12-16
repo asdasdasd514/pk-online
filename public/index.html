@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PokeWeb Online — Chơi ROM GBA & NDS Cùng Bạn Bè</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- ========== AUTH VIEW (LOGIN / REGISTER) ========== -->
+  <div id="auth-view" class="view auth-view pokemon-bg hidden">
+    <div class="ambient-scene" aria-hidden="true">
+      <div class="poke-stars"></div>
+      <div class="poke-bg-orb orb-1"></div>
+      <div class="poke-bg-orb orb-2"></div>
+      <div class="poke-bg-orb orb-3"></div>
+      <div class="poke-grid-floor"></div>
+      <div class="poke-bg-watermark"></div>
+      <div class="ambient-sparks">
+        <span class="spark s1"></span>
+        <span class="spark s2"></span>
+        <span class="spark s3"></span>
+        <span class="spark s4"></span>
+        <span class="spark s5"></span>
+        <span class="spark s6"></span>
+        <span class="spark s7"></span>
+        <span class="spark s8"></span>
+      </div>
+    </div>
+
+    <div class="auth-shell">
+      <div class="auth-showcase glass-card">
+        <div class="portal-visual" aria-hidden="true">
+          <div class="portal-pulse-wave"></div>
+          <div class="portal-pulse-wave delay"></div>
+          <div class="portal-halo"></div>
+          <div class="orbit-ring ring-outer"></div>
+
+          <div class="orbit-items-ring">
+            <div class="orbit-item oi-top"><img src="/assets/items/great-ball.png" alt="" class="pixel-item" /></div>
+            <div class="orbit-item oi-right"><img src="/assets/items/ultra-ball.png" alt="" class="pixel-item" /></div>
+            <div class="orbit-item oi-bottom"><img src="/assets/items/master-ball.png" alt="" class="pixel-item" /></div>
+            <div class="orbit-item oi-left"><img src="/assets/items/rare-candy.png" alt="" class="pixel-item" /></div>
+          </div>
+
+          <div class="portal-core">
+            <span class="pokeball-icon pokeball-xl pokeball-spin-hover"></span>
+          </div>
+        </div>
+
+        <div class="showcase-title-block">
+          <span class="hero-kicker">POKÉMON MULTIPLAYER</span>
+          <h2>PokeWeb Online</h2>
+        </div>
+
+        <div class="crest-strip" aria-hidden="true">
+          <span class="crest-chip c1"><img src="/assets/items/fire-stone.png" alt="" class="pixel-item" /></span>
+          <span class="crest-chip c2"><img src="/assets/items/water-stone.png" alt="" class="pixel-item" /></span>
+          <span class="crest-chip c3"><img src="/assets/items/thunder-stone.png" alt="" class="pixel-item" /></span>
+          <span class="crest-chip c4"><img src="/assets/items/star-piece.png" alt="" class="pixel-item" /></span>
+        </div>
+      </div>
+
+      <div class="auth-card card glass-card">
+        <div class="auth-accent-bar"></div>
+        <div class="auth-brand">
+          <span class="pokeball-icon pokeball-spin-hover"></span>
+          <div>
+            <h1>Đăng nhập / Đăng ký</h1>
+            <span class="subtitle">Tài khoản Trainer của bạn</span>
+          </div>
+        </div>
+
+        <div class="auth-tabs">
+          <button id="auth-tab-login" type="button" class="auth-tab-btn active">Đăng nhập</button>
+          <button id="auth-tab-register" type="button" class="auth-tab-btn">Đăng ký</button>
+        </div>
+
+        <form id="auth-form" class="form-stack">
+          <div class="field">
+            <label for="auth-username-input">Tên tài khoản</label>
+            <input id="auth-username-input" type="text" maxlength="20" autocomplete="username" placeholder="3-20 ký tự (a-z, 0-9, _)" required />
+          </div>
+
+          <div class="field">
+            <label for="auth-password-input">Mật khẩu</label>
+            <div class="input-pass-wrap">
+              <input id="auth-password-input" type="password" minlength="4" autocomplete="current-password" placeholder="Tối thiểu 4 ký tự" required />
+              <button id="toggle-auth-pass" type="button" class="pass-eye-btn" title="Hiện/ẩn mật khẩu">👁️</button>
+            </div>
+          </div>
+
+          <div id="auth-confirm-wrap" class="field hidden">
+            <label for="auth-confirm-input">Nhập lại mật khẩu</label>
+            <input id="auth-confirm-input" type="password" minlength="4" autocomplete="new-password" placeholder="Nhập lại mật khẩu" />
+          </div>
+
+          <div id="auth-error-msg" class="auth-error hidden"></div>
+
+          <button id="auth-submit-btn" type="submit" class="btn btn-primary btn-full btn-glow">Đăng nhập</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== LOBBY VIEW ========== -->
+  <div id="lobby-view" class="view pokemon-bg hidden">
+    <div class="ambient-scene" aria-hidden="true">
+      <div class="poke-stars"></div>
+      <div class="poke-bg-orb orb-1"></div>
+      <div class="poke-bg-orb orb-2"></div>
+      <div class="poke-bg-orb orb-3"></div>
+      <div class="poke-grid-floor"></div>
+      <div class="poke-bg-watermark"></div>
+      <div class="ambient-sparks">
+        <span class="spark s1"></span>
+        <span class="spark s2"></span>
+        <span class="spark s3"></span>
+        <span class="spark s4"></span>
+        <span class="spark s5"></span>
+        <span class="spark s6"></span>
+        <span class="spark s7"></span>
+        <span class="spark s8"></span>
+      </div>
+    </div>
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="pokeball-icon pokeball-spin-hover"></span>
+        <div>
+          <h1>PokeWeb Online</h1>
+          <span class="subtitle">Thế giới Pokémon cùng bạn bè</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="quick-join">
+          <input id="join-code-input" type="text" maxlength="8" placeholder="Nhập mã phòng..." />
+          <button id="join-code-btn" class="btn btn-secondary">Vào nhanh</button>
+        </div>
+        <div class="user-pill">
+          <span class="user-avatar-dot"></span>
+          <strong id="current-username-label">Trainer</strong>
+          <span id="admin-badge" class="badge badge-admin hidden">👑 Admin</span>
+          <button id="logout-btn" class="btn btn-ghost btn-xs" title="Đăng xuất tài khoản">Thoát</button>
+        </div>
+      </div>
+    </header>
+
+    <main id="lobby-grid" class="lobby-grid">
+      <!-- Left Sidebar Column: Trainer Card + Admin Create Room + Controls Guide -->
+      <aside class="lobby-side-col">
+        <section class="card trainer-card">
+          <div class="trainer-card-head">
+            <div class="trainer-avatar-ring">
+              <span class="pokeball-icon"></span>
+            </div>
+            <div>
+              <div class="trainer-card-name" id="trainer-card-name">Trainer</div>
+              <div class="trainer-card-role" id="trainer-card-role">Thành viên</div>
+            </div>
+          </div>
+          <div class="trainer-stats-row">
+            <div class="t-stat">
+              <strong id="hero-rooms-count">0</strong>
+              <span>Phòng game</span>
+            </div>
+            <div class="t-stat">
+              <strong id="hero-online-count">0</strong>
+              <span>Đang online</span>
+            </div>
+          </div>
+          <div class="trainer-badges-strip" aria-hidden="true">
+            <span class="t-badge-slot"><img src="/assets/items/poke-ball.png" alt="" class="pixel-item" /></span>
+            <span class="t-badge-slot"><img src="/assets/items/great-ball.png" alt="" class="pixel-item" /></span>
+            <span class="t-badge-slot"><img src="/assets/items/ultra-ball.png" alt="" class="pixel-item" /></span>
+            <span class="t-badge-slot"><img src="/assets/items/master-ball.png" alt="" class="pixel-item" /></span>
+            <span class="t-badge-slot"><img src="/assets/items/rare-candy.png" alt="" class="pixel-item" /></span>
+          </div>
+        </section>
+
+        <!-- Create Room Card (Admin only) -->
+        <section id="create-room-card" class="card create-card hidden">
+          <h2>🚀 Thêm ROM / Tạo phòng</h2>
+          <p class="muted small">
+            Hỗ trợ <code>.gba</code>, <code>.nds</code>, <code>.gb</code>, <code>.gbc</code>, <code>.zip</code> (tối đa 512MB).
+          </p>
+
+          <form id="create-room-form" class="form-stack">
+            <div class="field">
+              <label for="rom-file-input">File ROM</label>
+              <div id="drop-zone" class="drop-zone">
+                <input id="rom-file-input" type="file" accept=".gba,.nds,.gb,.gbc,.zip" hidden />
+                <div class="drop-zone-text">
+                  <strong>Chọn file ROM</strong> hoặc kéo thả vào đây
+                  <span id="selected-file-label" class="muted small">Chưa chọn file</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="room-name-input">Tên phòng</label>
+              <input id="room-name-input" type="text" maxlength="60" placeholder="VD: Soulgold cùng anh em" />
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="system-select">Hệ máy</label>
+                <select id="system-select">
+                  <option value="gba">GBA</option>
+                  <option value="nds">NDS</option>
+                  <option value="gbc">GBC</option>
+                  <option value="gb">GB</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="core-select">Core</label>
+                <select id="core-select">
+                  <option value="mgba">mGBA</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="upload-progress-wrap" class="progress-wrap hidden">
+              <div class="progress-bar"><div id="upload-progress-fill" class="progress-fill"></div></div>
+              <span id="upload-progress-text" class="small muted">Đang tải lên 0%</span>
+            </div>
+
+            <button id="create-room-btn" type="submit" class="btn btn-primary btn-full btn-glow">
+              Tạo phòng &amp; Vào chơi
+            </button>
+          </form>
+        </section>
+
+        <!-- Controls & Tips Card -->
+        <section class="card tips-card">
+          <h3>🎮 Phím điều khiển</h3>
+          <div class="keybind-grid">
+            <div class="keybind-row"><span>Di chuyển</span><code>↑ ↓ ← →</code></div>
+            <div class="keybind-row"><span>A / B</span><code>X</code> <code>Z</code></div>
+            <div class="keybind-row"><span>L / R</span><code>A</code> <code>S</code></div>
+            <div class="keybind-row"><span>Start / Select</span><code>Enter</code> <code>Backspace</code></div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Right Main Column: Rooms Library + Filter Bar -->
+      <section class="card rooms-card">
+        <div class="card-header">
+          <div class="rooms-header-left">
+            <h2>🎮 Thư viện Game</h2>
+            <div class="filter-pills" id="system-filter-pills">
+              <button type="button" class="filter-pill active" data-filter="all">Tất cả</button>
+              <button type="button" class="filter-pill" data-filter="gba">GBA</button>
+              <button type="button" class="filter-pill" data-filter="nds">NDS</button>
+              <button type="button" class="filter-pill" data-filter="gb">GB/GBC</button>
+            </div>
+          </div>
+          <div class="rooms-header-right">
+            <input id="room-search-input" type="text" class="room-search-input" placeholder="Tìm game hoặc mã phòng..." />
+            <button id="refresh-rooms-btn" class="btn btn-ghost btn-sm">↻ Làm mới</button>
+          </div>
+        </div>
+        <div id="rooms-list" class="rooms-list">
+          <div class="empty-state">Chưa có phòng nào.</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ========== ROOM VIEW ========== -->
+  <div id="room-view" class="view hidden">
+    <header class="room-topbar">
+      <div class="room-left">
+        <button id="leave-room-btn" class="btn btn-ghost btn-sm">← Rời phòng</button>
+        <div class="room-title-wrap">
+          <span id="room-system-badge" class="badge badge-gba">GBA</span>
+          <h2 id="room-title">Tên phòng</h2>
+          <button id="copy-invite-btn" class="code-pill" title="Copy link mời bạn bè">
+            Mã: <strong id="room-code-label">------</strong> 📋
+          </button>
+        </div>
+      </div>
+
+      <div class="room-controls">
+        <button id="toggle-world-btn" class="btn btn-ghost btn-sm active" title="Bật/tắt hiển thị nhân vật bạn bè chạy chung bản đồ">
+          🌍 Thế giới chung: Bật
+        </button>
+        <button id="toggle-share-btn" class="btn btn-ghost btn-sm active" title="Cho phép bạn cùng phòng xem màn hình của bạn">
+          📺 Chia sẻ màn hình: Bật
+        </button>
+        <button id="toggle-sidebar-btn" class="btn btn-ghost btn-sm" title="Ẩn/hiện thanh chat để phóng to màn hình game">
+          🖥️ Mở rộng
+        </button>
+      </div>
+    </header>
+
+    <div class="room-body">
+      <!-- Emulator Area -->
+      <div class="emulator-pane">
+        <iframe id="emulator-iframe" class="emulator-iframe" allow="autoplay; fullscreen; gamepad"></iframe>
+        <div class="emulator-hint">
+          <span>🎮 Phím: <code>↑↓←→</code> Di chuyển · <code>X</code> A · <code>Z</code> B · <code>A</code> L · <code>S</code> R · <code>Enter</code> Start · <code>Backspace</code> Select</span>
+          <span id="world-pos-status" style="float:right;">🌍 Đang chờ vào bản đồ...</span>
+        </div>
+      </div>
+
+      <!-- Multiplayer Sidebar -->
+      <aside class="sidebar">
+        <div class="sidebar-tabs">
+          <button class="tab-btn active" data-tab="chat">👥 Phòng &amp; Chat</button>
+          <button class="tab-btn" data-tab="link">⚔️ PvP &amp; Trade</button>
+        </div>
+
+        <!-- Tab 1: Players, Spectate & Chat -->
+        <div id="tab-chat" class="tab-panel active">
+          <div class="sidebar-section">
+            <div class="section-title">
+              <span>Trainer đang online</span>
+              <span id="online-count-pill" class="count-pill">0</span>
+            </div>
+            <div id="users-list" class="users-list"></div>
+          </div>
+
+          <!-- Spectate Panel Slot -->
+          <div id="spectate-sidebar-slot">
+            <div id="spectate-panel" class="spectate-panel hidden">
+              <div class="spectate-header">
+                <span>👀 Đang xem: <strong id="spectate-target-name">---</strong></span>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <button id="toggle-split-spectate-btn" class="btn btn-ghost btn-xs" title="Mở xem song song kích thước lớn cạnh màn hình của bạn">◫ Song song</button>
+                  <button id="stop-spectate-btn" class="btn btn-ghost btn-xs">Đóng</button>
+                </div>
+              </div>
+              <div class="spectate-screen">
+                <video id="spectate-video" autoplay playsinline muted></video>
+                <img id="spectate-img" alt="Spectate screen" />
+                <div id="spectate-waiting" class="spectate-waiting">Đang kết nối luồng trực tiếp...</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Chat Panel -->
+          <div class="chat-section">
+            <div class="section-title">💬 Chat phòng</div>
+            <div id="chat-messages" class="chat-messages"></div>
+            <form id="chat-form" class="chat-form">
+              <input id="chat-input" type="text" maxlength="400" placeholder="Nhắn tin với bạn bè..." autocomplete="off" />
+              <button type="submit" class="btn btn-primary btn-sm">Gửi</button>
+            </form>
+          </div>
+        </div>
+
+        <!-- Tab 2: PvP & Trade (Phase 2) -->
+        <div id="tab-link" class="tab-panel">
+          <div class="link-phase2-box">
+            <div class="phase-badge">Giai đoạn 2 — Đang chuẩn bị</div>
+            <h3>⚔️ Phòng PvP &amp; Trade Link</h3>
+            <p class="muted small">
+              Khi nâng cấp lên Giai đoạn 2, bạn có thể bấm mời một Trainer trong phòng để:
+            </p>
+            <ul class="feature-list">
+              <li>Tự động gửi file <code>.sav</code> của 2 người lên Link Server</li>
+              <li>Mở 2 máy <strong>mGBA</strong> (GBA) hoặc <strong>melonDS</strong> (NDS) nối cáp cục bộ độ trễ 0ms</li>
+              <li>Đánh PvP &amp; Trade mọi Pokémon kể cả <strong>Fakemon</strong></li>
+              <li>Tự đồng bộ file <code>.sav</code> mới về lại trình duyệt sau khi xong</li>
+            </ul>
+            <div class="section-title" style="margin-top: 14px;">Chọn đối thủ trong phòng</div>
+            <div id="link-players-list" class="users-list"></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

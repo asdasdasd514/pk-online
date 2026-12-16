@@ -1,0 +1,1543 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Emulator</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0b0d14;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, sans-serif;
+      color: #e2e8f0;
+    }
+    #game {
+      width: 100%;
+      height: 100%;
+    }
+    #world-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      pointer-events: none;
+      z-index: 9999;
+    }
+    #error-banner {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      background: #0b0d14;
+      color: #fca5a5;
+      z-index: 20;
+    }
+  </style>
+</head>
+<body>
+  <div id="game"></div>
+  <canvas id="world-overlay"></canvas>
+  <div id="error-banner"></div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const roomId = params.get('roomId') || '';
+    const system = (params.get('system') || 'gba').toLowerCase();
+    const requestedCore = (params.get('core') || '').toLowerCase();
+    const romName = params.get('romName') || 'pokemon';
+    const playerName = params.get('playerName') || 'Trainer';
+    const gameCode = (params.get('gameCode') || '').toUpperCase();
+    const ptrCandidatesParam = (params.get('ptrs') || '')
+      .split(',')
+      .map((s) => parseInt(s, 10))
+      .filter((n) => Number.isFinite(n) && n >= 0 && n < 0x7FF0);
+
+    const errorBanner = document.getElementById('error-banner');
+    const worldCanvas = document.getElementById('world-overlay');
+    const worldCtx = worldCanvas.getContext('2d');
+    let gameReady = false;
+
+    function showError(msg) {
+      errorBanner.textContent = msg;
+      errorBanner.style.display = 'flex';
+    }
+
+    // Resolve EmulatorJS core name safely
+    function resolveEjsCore() {
+      if (system === 'gba') {
+        return requestedCore === 'vba_next' ? 'vba_next' : 'gba';
+      }
+      if (system === 'nds') {
+        if (requestedCore === 'melonds' || requestedCore === 'desmume2015' || requestedCore === 'desmume') {
+          return requestedCore;
+        }
+        return 'nds';
+      }
+      return system || 'gba';
+    }
+
+    // One-time reset of cached EmulatorJS keybinds so custom defaults apply cleanly
+    if (!localStorage.getItem('pokeweb_controls_v3')) {
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (k && k.toLowerCase().includes('ejs')) {
+            localStorage.removeItem(k);
+          }
+        }
+        localStorage.setItem('pokeweb_controls_v3', '1');
+      } catch (_) {}
+    }
+
+    // Custom default controls (must include full 0..29 and players 1..3 schema for EmulatorJS):
+    // Move: Arrow keys | A: x | B: z | L: a | R: s | Start: enter | Select: backspace
+    window.EJS_defaultControls = {
+      0: {
+        0: { value: 'z', value2: 'BUTTON_2' },             // B
+        1: { value: 'd', value2: 'BUTTON_4' },             // Y (NDS)
+        2: { value: 'backspace', value2: 'SELECT' },       // SELECT
+        3: { value: 'enter', value2: 'START' },            // START
+        4: { value: 'up arrow', value2: 'DPAD_UP' },       // UP
+        5: { value: 'down arrow', value2: 'DPAD_DOWN' },   // DOWN
+        6: { value: 'left arrow', value2: 'DPAD_LEFT' },   // LEFT
+        7: { value: 'right arrow', value2: 'DPAD_RIGHT' }, // RIGHT
+        8: { value: 'x', value2: 'BUTTON_1' },             // A
+        9: { value: 'c', value2: 'BUTTON_3' },             // X (NDS)
+        10: { value: 'a', value2: 'LEFT_TOP_SHOULDER' },   // L
+        11: { value: 's', value2: 'RIGHT_TOP_SHOULDER' },  // R
+        12: { value: 'tab', value2: 'LEFT_BOTTOM_SHOULDER' },
+        13: { value: 'r', value2: 'RIGHT_BOTTOM_SHOULDER' },
+        14: { value: '', value2: 'LEFT_STICK' },
+        15: { value: '', value2: 'RIGHT_STICK' },
+        16: { value: 'h', value2: 'LEFT_STICK_X:+1' },
+        17: { value: 'f', value2: 'LEFT_STICK_X:-1' },
+        18: { value: 'g', value2: 'LEFT_STICK_Y:+1' },
+        19: { value: 't', value2: 'LEFT_STICK_Y:-1' },
+        20: { value: 'l', value2: 'RIGHT_STICK_X:+1' },
+        21: { value: 'j', value2: 'RIGHT_STICK_X:-1' },
+        22: { value: 'k', value2: 'RIGHT_STICK_Y:+1' },
+        23: { value: 'i', value2: 'RIGHT_STICK_Y:-1' },
+        24: { value: '' }, // Disable Quick Save hotkey
+        25: { value: '' }, // Disable Quick Load hotkey
+        26: { value: '' }, // Disable Change State Slot hotkey
+        27: {},
+        28: {},
+        29: {},
+      },
+      1: {},
+      2: {},
+      3: {},
+    };
+
+    // Hide cheat, save/load state, quick save/load, cache manager, exit for fair online play
+    window.EJS_Buttons = {
+      playPause: false,
+      restart: false,
+      saveState: false,
+      loadState: false,
+      quickSave: false,
+      quickLoad: false,
+      saveSavFiles: false,
+      loadSavFiles: false,
+      cheat: false,
+      cacheManager: false,
+      exitEmulation: false,
+      netplay: false,
+      screenRecord: false,
+      screenshot: false,
+      mute: true,
+      volumeSlider: true,
+      gamepad: true,
+      settings: true,
+      fullscreen: true,
+    };
+
+    // Hide unwanted settings submenus (Speed Options, Save States, Backend Core Options, Exit)
+    const BLOCKED_MENU_LABELS = [
+      'speed options',
+      'save states',
+      'backend core options',
+      'exit emulation',
+    ];
+    function pruneEmulatorMenus() {
+      const root = document.getElementById('game');
+      if (!root) return;
+      root.querySelectorAll('.ejs_settings_main_bar, button, li').forEach((el) => {
+        const txt = (el.textContent || '').trim().toLowerCase();
+        if (!txt) return;
+        for (const blocked of BLOCKED_MENU_LABELS) {
+          if (txt === blocked || txt.startsWith(blocked)) {
+            el.style.display = 'none';
+          }
+        }
+      });
+    }
+    const menuObserver = new MutationObserver(pruneEmulatorMenus);
+    menuObserver.observe(document.getElementById('game'), { childList: true, subtree: true });
+    setInterval(pruneEmulatorMenus, 1500);
+
+    // Force WebGL to keep its drawing buffer so Spectate screen capture is not black
+    (function patchWebGLPreserveBuffer() {
+      const origGetContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+        if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
+          attrs = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
+        }
+        return origGetContext.call(this, type, attrs);
+      };
+    })();
+
+    // Block fast-forward / slow-motion for fair online play
+    setInterval(() => {
+      const emu = window.EJS_emulator;
+      if (!emu || !emu.gameManager) return;
+      try {
+        if (emu.isFastForward) {
+          emu.isFastForward = false;
+          emu.gameManager.toggleFastForward(0);
+        }
+        if (emu.isSlowMotion) {
+          emu.isSlowMotion = false;
+          emu.gameManager.toggleSlowMotion(0);
+        }
+      } catch (_) {}
+    }, 500);
+
+    // Configure EmulatorJS globals before loading loader.js
+    window.EJS_player = '#game';
+    window.EJS_core = resolveEjsCore();
+    window.EJS_gameUrl = `/api/roms/${encodeURIComponent(roomId)}`;
+    window.EJS_gameName = `${roomId}_${playerName}_${romName}`;
+    window.EJS_pathtodata = 'https://cdn.emulatorjs.org/stable/data/';
+    window.EJS_startOnLoaded = true;
+    window.EJS_color = '#6366f1';
+    window.EJS_threads = false;
+    window.EJS_backgroundBlur = false;
+
+    // =========================================================================
+    // GBA OVERWORLD SYNC (UNIVERSAL GEN 3 + DECOMP HACK RAM READER & OVERLAY)
+    // =========================================================================
+
+    const ptrCandidates = ptrCandidatesParam.length > 0
+      ? ptrCandidatesParam
+      : [0x5D8C, 0x5008];
+
+    let calibrated = null; // { mode, ptrIwramOff, staticPtr, iwramOff, ewramOff, label }
+    const hintModeParam = params.get('hintMode') || '';
+    const hintAddrParam = parseInt(params.get('hintAddr') || '0', 10);
+    let roomCalibratedHint = (hintModeParam && hintAddrParam > 0)
+      ? { mode: hintModeParam, addr: hintAddrParam }
+      : null;
+    let hintSent = false;
+    const blacklistedAddrs = new Set();
+    let mapFlickerCount = 0;
+    let lastFlickerCheckAt = Date.now();
+    let myPos = null;
+    let myRenderX = 0;
+    let myRenderY = 0;
+    let myInOverworld = false;
+    let lastOverworldSeenAt = 0;
+    let lastDir = 1;
+    let lastSentPosKey = '';
+    let lastSentSpriteKey = '';
+    let lastSpriteDataUrl = null;
+    let lastSpriteW = 16;
+    let lastSpriteH = 32;
+    let worldSyncEnabled = true;
+    let debugSent = false;
+    const myColor = hashColor(playerName);
+
+    const spriteCanvas = document.createElement('canvas');
+    const spriteCtx = spriteCanvas.getContext('2d');
+    const occludeCanvas = document.createElement('canvas');
+    const occludeCtx = occludeCanvas.getContext('2d');
+
+    let latestState = null;
+    let latestIwramOff = 0x19010;
+    let latestPlayerOamPrio = 2;
+    let prevBgHofs = null;
+    let prevBgVofs = null;
+    let camScrollPxX = null;
+    let camScrollPxY = null;
+    let bgMovingUntil = 0;
+    let scrollAccumSincePosChange = 0;
+
+    const remotePlayers = new Map();
+
+    // Extract the player's actual in-game 16x32 (or 32x32) OAM hardware sprite from mGBA state
+    function extractPlayerOamSprite(state, iwramOff) {
+      const vramOff = iwramOff - 0x18000;
+      const oamOff = vramOff - 0x400;
+      const pramOff = oamOff - 0x400;
+      const ioOff = pramOff - 0x400;
+      if (ioOff < 0 || vramOff + 0x18000 > state.length) return null;
+
+      const dispcnt = readU16LE(state, ioOff);
+      const objEnabled = (dispcnt & 0x1000) !== 0;
+      const bgMask = (dispcnt >> 8) & 0x0F;
+      // Must have OBJ layer + at least 2 BG layers active (rules out title/continue/menu screens)
+      if (!objEnabled || bgMask === 0) return null;
+
+      const is1D = (dispcnt & 0x0040) !== 0;
+      const objVramOff = vramOff + 0x10000;
+      const objPramOff = pramOff + 0x200;
+
+      let best = null;
+      let bestDist = 9999;
+      let fallbackBest = null;
+      let fallbackDist = 9999;
+
+      for (let i = 0; i < 128; i++) {
+        const entry = oamOff + i * 8;
+        const attr0 = readU16LE(state, entry);
+        const attr1 = readU16LE(state, entry + 2);
+        const attr2 = readU16LE(state, entry + 4);
+
+        const objMode = (attr0 >> 8) & 3;
+        if (objMode === 2) continue; // Hidden OAM entry
+        const colorMode = (attr0 >> 13) & 1;
+        if (colorMode !== 0) continue; // Gen 3 overworld sprites are 4bpp
+
+        const shape = (attr0 >> 14) & 3;
+        const size = (attr1 >> 14) & 3;
+
+        let w = 0;
+        let h = 0;
+        let targetX = 112;
+        if (shape === 2 && size === 2) {
+          w = 16; h = 32; targetX = 112; // Normal walking/running player sprite
+        } else if (shape === 0 && size === 2) {
+          w = 32; h = 32; targetX = 104; // Biking/surfing player sprite
+        } else {
+          continue;
+        }
+
+        let oy = attr0 & 0xFF;
+        if (oy >= 160) oy -= 256;
+        let ox = attr1 & 0x1FF;
+        if (ox >= 256) ox -= 512;
+
+        const dx = Math.abs(ox - targetX);
+        const dy = Math.abs(oy - 58);
+        const dist = dx + dy;
+        const candidate = {
+          w,
+          h,
+          ox,
+          oy,
+          tileNum: attr2 & 0x3FF,
+          prio: (attr2 >> 10) & 3,
+          palNum: (attr2 >> 12) & 0xF,
+          hFlip: objMode === 0 ? ((attr1 >> 12) & 1) !== 0 : false,
+          vFlip: objMode === 0 ? ((attr1 >> 13) & 1) !== 0 : false,
+        };
+
+        // Player sprite is normally centered at x≈112 (or 104 for 32x32), y≈56..64
+        if (dx <= 10 && dy <= 16) {
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = candidate;
+          }
+        } else if (ox >= 8 && ox <= 216 && oy >= 8 && oy <= 128) {
+          // Fallback for small indoor rooms where camera clamps near a wall
+          if (dist < fallbackDist) {
+            fallbackDist = dist;
+            fallbackBest = candidate;
+          }
+        }
+      }
+
+      if (!best) best = fallbackBest;
+      if (!best) return null;
+
+      // Verify sprite actually has non-transparent pixels
+      const tilesX = best.w >> 3;
+      const tilesY = best.h >> 3;
+      if (spriteCanvas.width !== best.w || spriteCanvas.height !== best.h) {
+        spriteCanvas.width = best.w;
+        spriteCanvas.height = best.h;
+      }
+      const imgData = spriteCtx.createImageData(best.w, best.h);
+      const out = imgData.data;
+
+      // Pre-decode 16-color BGR555 palette
+      const palR = new Uint8Array(16);
+      const palG = new Uint8Array(16);
+      const palB = new Uint8Array(16);
+      const palBase = objPramOff + best.palNum * 32;
+      let palHash = 2166136261;
+      for (let c = 1; c < 16; c++) {
+        const bgr = readU16LE(state, palBase + c * 2);
+        palR[c] = ((bgr & 31) * 255) / 31;
+        palG[c] = (((bgr >> 5) & 31) * 255) / 31;
+        palB[c] = (((bgr >> 10) & 31) * 255) / 31;
+        palHash = Math.imul(palHash ^ bgr, 16777619);
+      }
+
+      let nonZeroPixels = 0;
+      let litPixels = 0;
+      let pixelHash = palHash;
+
+      for (let ty = 0; ty < tilesY; ty++) {
+        for (let tx = 0; tx < tilesX; tx++) {
+          const tileIndex = is1D
+            ? best.tileNum + ty * tilesX + tx
+            : best.tileNum + ty * 32 + tx;
+          const tileAddr = objVramOff + tileIndex * 32;
+          if (tileAddr < 0 || tileAddr + 32 > state.length) continue;
+
+          for (let py = 0; py < 8; py++) {
+            for (let px = 0; px < 8; px += 2) {
+              const byte = state[tileAddr + py * 4 + (px >> 1)];
+              const c0 = byte & 0x0F;
+              const c1 = (byte >> 4) & 0x0F;
+
+              for (let sub = 0; sub < 2; sub++) {
+                const ci = sub === 0 ? c0 : c1;
+                if (ci === 0) continue;
+                nonZeroPixels++;
+                if (palR[ci] + palG[ci] + palB[ci] > 18) litPixels++;
+                const gx = tx * 8 + px + sub;
+                const gy = ty * 8 + py;
+                const fx = best.hFlip ? (best.w - 1 - gx) : gx;
+                const fy = best.vFlip ? (best.h - 1 - gy) : gy;
+                const idx = (fy * best.w + fx) * 4;
+                out[idx] = palR[ci];
+                out[idx + 1] = palG[ci];
+                out[idx + 2] = palB[ci];
+                out[idx + 3] = 255;
+                pixelHash = Math.imul(pixelHash ^ (ci + (fx << 4) + (fy << 8)), 16777619);
+              }
+            }
+          }
+        }
+      }
+
+      // Skip blank or completely blacked-out sprites (e.g. during warp/menu fade)
+      if (nonZeroPixels < 24 || litPixels < 8) return null;
+
+      const key = `${best.w}x${best.h}:${best.tileNum}:${best.palNum}:${best.hFlip ? 1 : 0}:${pixelHash >>> 0}`;
+      if (key !== lastSentSpriteKey) {
+        spriteCtx.putImageData(imgData, 0, 0);
+        lastSpriteDataUrl = spriteCanvas.toDataURL('image/png');
+        lastSpriteW = best.w;
+        lastSpriteH = best.h;
+        lastSentSpriteKey = key;
+      }
+
+      return {
+        sprite: lastSpriteDataUrl,
+        spriteW: lastSpriteW,
+        spriteH: lastSpriteH,
+        spriteKey: key,
+        oamPrio: best.prio,
+        screenTileX: (best.ox + (best.w === 32 ? 8 : 0)) / 16,
+        screenTileY: (best.oy + best.h - 16) / 16,
+      };
+    }
+
+    // Check if any enabled GBA BG layer with higher priority (< playerOamPrio) has a non-transparent pixel at (gbaX, gbaY)
+    function isBgInFrontAt(state, iwramOff, gbaX, gbaY, objPrio) {
+      if (gbaX < 0 || gbaX >= 240 || gbaY < 0 || gbaY >= 160) return false;
+      const vramOff = iwramOff - 0x18000;
+      const ioOff = vramOff - 0xC00;
+      if (ioOff < 0 || vramOff + 0x18000 > state.length) return false;
+
+      const dispcnt = readU16LE(state, ioOff);
+      // Only BG0 and BG1 can be overhead/roof/treetop layers in Gen 3; BG2/BG3 are ground layers
+      for (let bg = 0; bg < 2; bg++) {
+        if ((dispcnt & (1 << (8 + bg))) === 0) continue; // BG not enabled
+        const bgcnt = readU16LE(state, ioOff + 0x08 + bg * 2);
+        const bgPrio = bgcnt & 3;
+        if (bgPrio >= objPrio) continue; // Sprite wins when bgPrio >= objPrio
+
+        const charBase = ((bgcnt >> 2) & 3) * 0x4000;
+        const is8bpp = (bgcnt & 0x0080) !== 0;
+        const screenBase = ((bgcnt >> 8) & 0x1F) * 0x800;
+        const screenSize = (bgcnt >> 14) & 3;
+
+        const hofs = readU16LE(state, ioOff + 0x10 + bg * 4) & 0x1FF;
+        const vofs = readU16LE(state, ioOff + 0x12 + bg * 4) & 0x1FF;
+
+        const mapW = (screenSize & 1) ? 512 : 256;
+        const mapH = (screenSize & 2) ? 512 : 256;
+        const mx = (gbaX + hofs) % mapW;
+        const my = (gbaY + vofs) % mapH;
+
+        const tx = mx >> 3;
+        const ty = my >> 3;
+        let blockIdx = 0;
+        if (screenSize === 1 && tx >= 32) blockIdx = 1;
+        else if (screenSize === 2 && ty >= 32) blockIdx = 1;
+        else if (screenSize === 3) blockIdx = (tx >= 32 ? 1 : 0) + (ty >= 32 ? 2 : 0);
+
+        const localTx = tx & 31;
+        const localTy = ty & 31;
+        const entryAddr = vramOff + screenBase + blockIdx * 0x800 + (localTy * 32 + localTx) * 2;
+        if (entryAddr + 2 > state.length) continue;
+
+        const entry = readU16LE(state, entryAddr);
+        const tileNum = entry & 0x3FF;
+        const hFlip = (entry & 0x0400) !== 0;
+        const vFlip = (entry & 0x0800) !== 0;
+
+        const px = hFlip ? (7 - (mx & 7)) : (mx & 7);
+        const py = vFlip ? (7 - (my & 7)) : (my & 7);
+
+        if (is8bpp) {
+          const addr = vramOff + charBase + tileNum * 64 + py * 8 + px;
+          if (addr < vramOff + 0x10000 && state[addr] !== 0) return true;
+        } else {
+          const addr = vramOff + charBase + tileNum * 32 + py * 4 + (px >> 1);
+          if (addr < vramOff + 0x10000) {
+            const b = state[addr];
+            const ci = (px & 1) === 0 ? (b & 0x0F) : ((b >> 4) & 0x0F);
+            if (ci !== 0) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function readU32LE(buf, off) {
+      if (off < 0 || off + 4 > buf.length) return 0;
+      return (buf[off] | (buf[off + 1] << 8) | (buf[off + 2] << 16) | (buf[off + 3] << 24)) >>> 0;
+    }
+
+    function readU16LE(buf, off) {
+      if (off < 0 || off + 2 > buf.length) return 0;
+      return buf[off] | (buf[off + 1] << 8);
+    }
+
+    function readS16LE(buf, off) {
+      const v = readU16LE(buf, off);
+      return v >= 0x8000 ? v - 0x10000 : v;
+    }
+
+    function isValidEwramPtr(ptr) {
+      return ptr >= 0x02020000 && ptr <= 0x0203E000 && (ptr & 3) === 0;
+    }
+
+    function isPlausibleSaveBlock1(state, ewramOff, ptr, strict = false) {
+      const sb1 = ewramOff + (ptr - 0x02000000);
+      if (sb1 < 0 || sb1 + 0x28 > state.length) return null;
+      const x = readS16LE(state, sb1 + 0x00);
+      const y = readS16LE(state, sb1 + 0x02);
+      const mapGroup = state[sb1 + 0x04];
+      const mapNum = state[sb1 + 0x05];
+      const warpId = state[sb1 + 0x06];
+      const pad = state[sb1 + 0x07];
+
+      if (x < 0 || x >= 400 || y < 0 || y >= 400) return null;
+      if (mapGroup >= 64 || mapNum >= 128) return null;
+      if (warpId !== 0xFF && warpId >= 40) return null;
+      if (pad !== 0 && pad !== 0xFF) return null;
+      if (x === 0 && y === 0 && mapGroup === 0 && mapNum === 0) return null;
+
+      if (strict) {
+        if (x < 1 || x >= 200 || y < 1 || y >= 200) return null;
+        // Verify continueGameWarp (+0x08) is either unset (-1/-1/-1) or valid WarpData
+        const cwGroup = state[sb1 + 0x08];
+        const cwNum = state[sb1 + 0x09];
+        const cwWarp = state[sb1 + 0x0A];
+        const cwX = readS16LE(state, sb1 + 0x0C);
+        const cwY = readS16LE(state, sb1 + 0x0E);
+        const cwUnset = cwGroup === 0xFF && cwNum === 0xFF && cwWarp === 0xFF;
+        const cwValid = cwGroup < 64 && cwNum < 128 && (cwWarp === 0xFF || cwWarp < 40) && cwX >= 0 && cwX < 200 && cwY >= 0 && cwY < 200;
+        if (!cwUnset && !cwValid) return null;
+
+        // Verify lastHealLocation (+0x1C) looks like valid WarpData
+        const healGroup = state[sb1 + 0x1C];
+        const healNum = state[sb1 + 0x1D];
+        const healWarp = state[sb1 + 0x1E];
+        const healPad = state[sb1 + 0x1F];
+        const healX = readS16LE(state, sb1 + 0x20);
+        const healY = readS16LE(state, sb1 + 0x22);
+        if (healGroup >= 64 || healNum >= 128) return null;
+        if (healWarp !== 0xFF && healWarp >= 40) return null;
+        if (healPad !== 0 && healPad !== 0xFF) return null;
+        if (healX < 1 || healX >= 200 || healY < 1 || healY >= 200) return null;
+      }
+
+      return { mapGroup, mapNum, x, y };
+    }
+
+    function findBaseOffsets(state) {
+      const pairs = [];
+      // 1. RetroArch RASTATE header (16 bytes: "RASTATE\x01MEM " + 4B size) + mGBA GBASerializedState
+      if (state.length >= 0x21010 + 0x40000 && state[0] === 0x52 && state[1] === 0x41) {
+        pairs.push([0x19010, 0x21010]);
+      }
+      // 2. Search for gameCode (e.g. BPEE) at base + 0x1C inside first 4KB
+      if (gameCode && gameCode.length === 4) {
+        const c0 = gameCode.charCodeAt(0);
+        const c1 = gameCode.charCodeAt(1);
+        const c2 = gameCode.charCodeAt(2);
+        const c3 = gameCode.charCodeAt(3);
+        const limit = Math.min(state.length - 0x61000, 4096);
+        for (let b = 0; b <= limit; b++) {
+          if (state[b + 0x1C] === c0 && state[b + 0x1D] === c1 && state[b + 0x1E] === c2 && state[b + 0x1F] === c3) {
+            pairs.push([b + 0x19000, b + 0x21000]);
+            break;
+          }
+        }
+      }
+      // 3. Standard mGBA GBASerializedState from start (0x19000 / 0x21000)
+      pairs.push([0x19000, 0x21000]);
+      // 4. From end of buffer
+      if (state.length >= 0x48000) {
+        pairs.push([state.length - 0x48000, state.length - 0x40000]);
+      }
+      return pairs;
+    }
+
+    function tryCalibrateFromState(state) {
+      if (!state || state.length < 0x48000) return null;
+      const pairs = findBaseOffsets(state);
+      const [primaryIwram] = pairs[0] || [0x19010, 0x21010];
+
+      // Wait until player is actually in the overworld (OAM sprite visible) before calibrating!
+      const inOw = Boolean(extractPlayerOamSprite(state, primaryIwram));
+      if (!inOw) return null;
+
+      for (const [iwramOff, ewramOff] of pairs) {
+        if (iwramOff < 0 || ewramOff < 0 || ewramOff + 0x40000 > state.length) continue;
+
+        // Pass 0: Check room-shared calibratedHint first if available!
+        if (roomCalibratedHint && roomCalibratedHint.addr) {
+          if (roomCalibratedHint.mode === 'static') {
+            const pos = isPlausibleSaveBlock1(state, ewramOff, roomCalibratedHint.addr, false);
+            if (pos && pos.x >= 1 && pos.y >= 1) {
+              const hex = '0x' + roomCalibratedHint.addr.toString(16).toUpperCase();
+              return { mode: 'static', staticPtr: roomCalibratedHint.addr, iwramOff, ewramOff, label: `Sync ${gameCode || 'GBA'} @ ${hex}` };
+            }
+          } else {
+            const ptr = readU32LE(state, iwramOff + roomCalibratedHint.addr);
+            if (isValidEwramPtr(ptr)) {
+              const pos = isPlausibleSaveBlock1(state, ewramOff, ptr, false);
+              if (pos && pos.x >= 1 && pos.y >= 1) {
+                const hex = '0x' + (0x03000000 + roomCalibratedHint.addr).toString(16).toUpperCase();
+                return { mode: 'ptr', ptrIwramOff: roomCalibratedHint.addr, iwramOff, ewramOff, label: `Sync ${gameCode || 'GBA'} @ ${hex}` };
+              }
+            }
+          }
+        }
+
+        // Pass 1: Check known/scanned ptrCandidates in IWRAM (Vanilla / CFRU / older decomp)
+        for (const ptrIwramOff of ptrCandidates) {
+          const ptr = readU32LE(state, iwramOff + ptrIwramOff);
+          if (!isValidEwramPtr(ptr)) continue;
+          const pos = isPlausibleSaveBlock1(state, ewramOff, ptr, true);
+          if (pos) {
+            const hex = '0x' + (0x03000000 + ptrIwramOff).toString(16).toUpperCase();
+            return { mode: 'ptr', ptrIwramOff, iwramOff, ewramOff, label: `Auto ${gameCode || 'GBA'} @ ${hex}` };
+          }
+        }
+
+        // Pass 2: Full IWRAM pointer scan (0x0000..0x7F00)
+        for (let off = 0x0000; off < 0x7F00; off += 4) {
+          const ptr = readU32LE(state, iwramOff + off);
+          if (!isValidEwramPtr(ptr)) continue;
+          const pos = isPlausibleSaveBlock1(state, ewramOff, ptr, true);
+          if (pos) {
+            const hex = '0x' + (0x03000000 + off).toString(16).toUpperCase();
+            return { mode: 'ptr', ptrIwramOff: off, iwramOff, ewramOff, label: `Scan ${gameCode || 'GBA'} @ ${hex}` };
+          }
+        }
+
+        // Pass 3: Direct static SaveBlock1 scan in upper EWRAM 0x02020000..0x0203FE00 first, then 0x02004000..0x0201FFFF
+        for (let off = 0x20000; off < 0x3FE00; off += 4) {
+          const ptr = 0x02000000 + off;
+          if (blacklistedAddrs.has(ptr)) continue;
+          const pos = isPlausibleSaveBlock1(state, ewramOff, ptr, true);
+          if (pos) {
+            const hex = '0x' + ptr.toString(16).toUpperCase();
+            return { mode: 'static', staticPtr: ptr, iwramOff, ewramOff, label: `Static ${gameCode || 'GBA'} @ ${hex}` };
+          }
+        }
+        for (let off = 0x4000; off < 0x20000; off += 4) {
+          const ptr = 0x02000000 + off;
+          if (blacklistedAddrs.has(ptr)) continue;
+          const pos = isPlausibleSaveBlock1(state, ewramOff, ptr, true);
+          if (pos) {
+            const hex = '0x' + ptr.toString(16).toUpperCase();
+            return { mode: 'static', staticPtr: ptr, iwramOff, ewramOff, label: `Static ${gameCode || 'GBA'} @ ${hex}` };
+          }
+        }
+
+        // Pass 4: Fallback to non-strict ptrCandidates
+        for (const ptrIwramOff of ptrCandidates) {
+          const ptr = readU32LE(state, iwramOff + ptrIwramOff);
+          if (!isValidEwramPtr(ptr)) continue;
+          const pos = isPlausibleSaveBlock1(state, ewramOff, ptr, false);
+          if (pos) {
+            const hex = '0x' + (0x03000000 + ptrIwramOff).toString(16).toUpperCase();
+            return { mode: 'ptr', ptrIwramOff, iwramOff, ewramOff, label: `Fallback ${gameCode || 'GBA'} @ ${hex}` };
+          }
+        }
+      }
+
+      if (!debugSent) {
+        debugSent = true;
+        fetch('/api/debug-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ stateLen: state.length, gameCode, note: 'No SaveBlock1 found in IWRAM or EWRAM' }),
+        }).catch(() => {});
+      }
+      return null;
+    }
+
+    function readGbaPlayerPos() {
+      if (system !== 'gba' || !gameReady) return null;
+      const gm = window.EJS_emulator && window.EJS_emulator.gameManager;
+      if (!gm || typeof gm.getState !== 'function') return null;
+
+      let state;
+      try {
+        state = gm.getState();
+      } catch (_) {
+        return null;
+      }
+      if (!state || state.length < 0x48000) return null;
+
+      if (!calibrated) {
+        calibrated = tryCalibrateFromState(state);
+        if (!calibrated) return null;
+        window.parent.postMessage({
+          type: 'world_sync_calibrated',
+          profile: calibrated.label,
+        }, '*');
+      }
+
+      let ptr;
+      if (calibrated.mode === 'static') {
+        ptr = calibrated.staticPtr;
+      } else {
+        ptr = readU32LE(state, calibrated.iwramOff + calibrated.ptrIwramOff);
+        if (!isValidEwramPtr(ptr)) {
+          calibrated = null;
+          return null;
+        }
+      }
+
+      const pos = isPlausibleSaveBlock1(state, calibrated.ewramOff, ptr);
+      if (!pos) return null;
+
+      // Detect unstable/flickering false-positive addresses (e.g. mapGroup cycling 17->34->51)
+      if (myPos && (myPos.mapGroup !== pos.mapGroup || myPos.mapNum !== pos.mapNum)) {
+        const now = Date.now();
+        if (now - lastFlickerCheckAt < 2500) {
+          mapFlickerCount++;
+          if (mapFlickerCount >= 3) {
+            blacklistedAddrs.add(ptr);
+            calibrated = null;
+            mapFlickerCount = 0;
+            myPos = null;
+            return null;
+          }
+        } else {
+          mapFlickerCount = 1;
+          lastFlickerCheckAt = now;
+        }
+      }
+
+      // Detect if player is actually in the overworld (not on Continue/Title/Menu/Battle screen)
+      // and extract their real in-game OAM character sprite!
+      const oamSprite = extractPlayerOamSprite(state, calibrated.iwramOff);
+      const inOverworld = Boolean(oamSprite);
+
+      latestState = state;
+      latestIwramOff = calibrated.iwramOff;
+      if (oamSprite) latestPlayerOamPrio = oamSprite.oamPrio;
+
+      // Read hardware BG2HOFS / BG2VOFS (ground layer scroll in pixels) for zero-slide camera sync!
+      const ioOff = calibrated.iwramOff - 0x18C00;
+      if (ioOff >= 0 && ioOff + 0x20 <= state.length && inOverworld) {
+        const bgH = readU16LE(state, ioOff + 0x18) & 0x1FF; // BG2HOFS
+        const bgV = readU16LE(state, ioOff + 0x1A) & 0x1FF; // BG2VOFS
+        if (prevBgHofs !== null && prevBgVofs !== null) {
+          let dh = bgH - prevBgHofs;
+          let dv = bgV - prevBgVofs;
+          if (dh > 256) dh -= 512;
+          if (dh < -256) dh += 512;
+          if (dv > 256) dv -= 512;
+          if (dv < -256) dv += 512;
+          if (Math.abs(dh) <= 48 && Math.abs(dv) <= 48) {
+            if (dh !== 0 || dv !== 0) {
+              bgMovingUntil = performance.now() + 180;
+              scrollAccumSincePosChange += Math.abs(dh) + Math.abs(dv);
+            }
+            if (camScrollPxX !== null && camScrollPxY !== null) {
+              camScrollPxX += dh;
+              camScrollPxY += dv;
+            }
+          }
+        }
+        prevBgHofs = bgH;
+        prevBgVofs = bgV;
+      }
+
+      // Auto-recover if SaveBlock1 relocated in EWRAM (e.g. after warp/heap reset) and static addr froze!
+      if (myPos && myPos.x === pos.x && myPos.y === pos.y && myPos.mapGroup === pos.mapGroup && myPos.mapNum === pos.mapNum) {
+        if (scrollAccumSincePosChange >= 40) {
+          if (calibrated.mode === 'static') blacklistedAddrs.add(ptr);
+          calibrated = null;
+          roomCalibratedHint = null;
+          hintSent = false;
+          scrollAccumSincePosChange = 0;
+          return null;
+        }
+      } else {
+        scrollAccumSincePosChange = 0;
+      }
+
+      // Infer facing direction from movement delta & share verified hint on first real step
+      if (myPos && myPos.mapGroup === pos.mapGroup && myPos.mapNum === pos.mapNum) {
+        const dx = pos.x - myPos.x;
+        const dy = pos.y - myPos.y;
+        if (dx > 0) lastDir = 4;
+        else if (dx < 0) lastDir = 3;
+        else if (dy > 0) lastDir = 1;
+        else if (dy < 0) lastDir = 2;
+
+        if (!hintSent && Math.abs(dx) + Math.abs(dy) === 1 && pos.x >= 1 && pos.y >= 1) {
+          hintSent = true;
+          window.parent.postMessage({
+            type: 'world_sync_calibrated',
+            profile: calibrated.label,
+            hint: {
+              mode: calibrated.mode,
+              addr: calibrated.mode === 'static' ? calibrated.staticPtr : calibrated.ptrIwramOff,
+            },
+          }, '*');
+        }
+      }
+
+      return {
+        ...pos,
+        dir: lastDir,
+        inOverworld,
+        sprite: oamSprite ? oamSprite.sprite : null,
+        spriteW: oamSprite ? oamSprite.spriteW : 16,
+        spriteH: oamSprite ? oamSprite.spriteH : 32,
+        spriteKey: oamSprite ? oamSprite.spriteKey : '',
+        screenTileX: oamSprite ? oamSprite.screenTileX : 7,
+        screenTileY: oamSprite ? oamSprite.screenTileY : 4.5,
+      };
+    }
+
+    function hashColor(str) {
+      const palette = ['#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6', '#f97316'];
+      let h = 0;
+      for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
+      return palette[Math.abs(h) % palette.length];
+    }
+
+    const spriteCache = new Map();
+    function getCachedSpriteImage(url, key) {
+      const cacheKey = key || url;
+      if (cacheKey && spriteCache.has(cacheKey)) return spriteCache.get(cacheKey);
+      if (!url) return null;
+      const img = new Image();
+      img.src = url;
+      if (cacheKey) {
+        spriteCache.set(cacheKey, img);
+        if (spriteCache.size > 200) {
+          const firstKey = spriteCache.keys().next().value;
+          spriteCache.delete(firstKey);
+        }
+      }
+      return img;
+    }
+
+    function upsertRemotePlayer(data) {
+      if (!data || !data.socketId || !data.pos) return;
+      const existing = remotePlayers.get(data.socketId);
+      const p = data.pos;
+      if (!existing) {
+        const tx = typeof p.subX === 'number' ? p.subX : p.x;
+        const ty = typeof p.subY === 'number' ? p.subY : p.y;
+        const entry = {
+          socketId: data.socketId,
+          playerName: data.playerName || 'Trainer',
+          mapGroup: p.mapGroup,
+          mapNum: p.mapNum,
+          x: tx,
+          y: ty,
+          renderX: tx,
+          renderY: ty,
+          dir: p.dir || 1,
+          inOverworld: p.inOverworld !== false,
+          walkPhase: 0,
+          chatText: '',
+          chatUntil: 0,
+          color: hashColor(data.playerName || data.socketId),
+          spriteImg: null,
+          spriteKey: p.spriteKey || '',
+          spriteW: p.spriteW || 16,
+          spriteH: p.spriteH || 32,
+        };
+        if (p.sprite) {
+          entry.spriteImg = getCachedSpriteImage(p.sprite, p.spriteKey);
+        }
+        remotePlayers.set(data.socketId, entry);
+      } else {
+        const tx = typeof p.subX === 'number' ? p.subX : p.x;
+        const ty = typeof p.subY === 'number' ? p.subY : p.y;
+        const sameMap = existing.mapGroup === p.mapGroup && existing.mapNum === p.mapNum;
+        if (sameMap && (existing.x !== tx || existing.y !== ty)) {
+          const now = performance.now();
+          existing.stepSpeed = computeAdaptiveSpeed(existing.lastStepAt, now);
+          existing.lastStepAt = now;
+        }
+        existing.playerName = data.playerName || existing.playerName;
+        existing.mapGroup = p.mapGroup;
+        existing.mapNum = p.mapNum;
+        existing.x = tx;
+        existing.y = ty;
+        existing.dir = p.dir || existing.dir;
+        existing.inOverworld = p.inOverworld !== false;
+        existing.spriteW = p.spriteW || existing.spriteW || 16;
+        existing.spriteH = p.spriteH || existing.spriteH || 32;
+        if (p.sprite) {
+          existing.spriteKey = p.spriteKey || existing.spriteKey;
+          existing.spriteImg = getCachedSpriteImage(p.sprite, existing.spriteKey);
+        } else if (p.spriteKey && p.spriteKey !== existing.spriteKey && spriteCache.has(p.spriteKey)) {
+          existing.spriteKey = p.spriteKey;
+          existing.spriteImg = spriteCache.get(p.spriteKey);
+        }
+        if (!sameMap) {
+          existing.renderX = tx;
+          existing.renderY = ty;
+        }
+      }
+    }
+
+    function drawTrainerSprite(ctx, px, py, tileW, tileH, p) {
+      let topY = py - tileH * 0.65;
+
+      // Prefer the player's ACTUAL in-game GBA OAM sprite!
+      if (p.spriteImg && p.spriteImg.complete && p.spriteImg.naturalWidth > 0) {
+        const sw = p.spriteW || 16;
+        const sh = p.spriteH || 32;
+        const drawW = (sw / 16) * tileW;
+        const drawH = (sh / 16) * tileH;
+        const drawX = px + (tileW - drawW) / 2;
+        const drawY = py + tileH - drawH;
+        topY = drawY;
+
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        if (latestState) {
+          if (occludeCanvas.width !== sw || occludeCanvas.height !== sh) {
+            occludeCanvas.width = sw;
+            occludeCanvas.height = sh;
+          }
+          occludeCtx.clearRect(0, 0, sw, sh);
+          occludeCtx.drawImage(p.spriteImg, 0, 0, sw, sh);
+          const gbaLeft = Math.round((drawX / tileW) * 16);
+          const gbaTop = Math.round((drawY / tileH) * 16);
+          const imgData = occludeCtx.getImageData(0, 0, sw, sh);
+          const d = imgData.data;
+          let modified = false;
+          for (let sy = 0; sy < sh; sy++) {
+            const gy = gbaTop + sy;
+            if (gy < 0 || gy >= 160) continue;
+            for (let sx = 0; sx < sw; sx++) {
+              const idx = (sy * sw + sx) * 4;
+              if (d[idx + 3] === 0) continue;
+              const gx = gbaLeft + sx;
+              if (gx < 0 || gx >= 240) continue;
+              if (isBgInFrontAt(latestState, latestIwramOff, gx, gy, latestPlayerOamPrio)) {
+                d[idx + 3] = 0;
+                modified = true;
+              }
+            }
+          }
+          if (modified) occludeCtx.putImageData(imgData, 0, 0);
+          ctx.drawImage(occludeCanvas, Math.round(drawX), Math.round(drawY), Math.round(drawW), Math.round(drawH));
+        } else {
+          ctx.drawImage(p.spriteImg, Math.round(drawX), Math.round(drawY), Math.round(drawW), Math.round(drawH));
+        }
+        ctx.restore();
+      } else {
+        // Fallback pixel-art trainer if sprite hasn't loaded yet
+        const w = tileW * 0.92;
+        const h = tileH * 1.25;
+        const x = px + (tileW - w) / 2;
+        const bob = Math.sin(p.walkPhase) * (tileH * 0.08);
+        const y = py - (h - tileH) + bob;
+        topY = y;
+
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+        ctx.beginPath();
+        ctx.ellipse(px + tileW / 2, py + tileH * 0.88, tileW * 0.36, tileH * 0.14, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#1e293b';
+        const stepOffset = Math.sin(p.walkPhase) * (tileH * 0.07);
+        ctx.fillRect(x + w * 0.2, y + h * 0.72 + stepOffset, w * 0.24, h * 0.24);
+        ctx.fillRect(x + w * 0.56, y + h * 0.72 - stepOffset, w * 0.24, h * 0.24);
+
+        ctx.fillStyle = p.color;
+        ctx.fillRect(x + w * 0.14, y + h * 0.42, w * 0.72, h * 0.34);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(x + w * 0.42, y + h * 0.44, w * 0.16, h * 0.28);
+
+        ctx.fillStyle = '#fde68a';
+        ctx.fillRect(x + w * 0.16, y + h * 0.12, w * 0.68, h * 0.32);
+
+        ctx.fillStyle = p.color;
+        ctx.fillRect(x + w * 0.12, y + h * 0.02, w * 0.76, h * 0.17);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x + w * 0.38, y + h * 0.07, w * 0.24, h * 0.07);
+      }
+
+      // Nameplate
+      const fontSize = Math.max(10, Math.round(tileH * 0.32));
+      ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
+      const nameText = p.playerName;
+      const tw = ctx.measureText(nameText).width;
+      const tagW = tw + 12;
+      const tagH = fontSize + 6;
+      const tagX = px + tileW / 2 - tagW / 2;
+      const tagY = topY - tagH - 2;
+
+      ctx.fillStyle = 'rgba(11, 14, 23, 0.82)';
+      ctx.beginPath();
+      ctx.roundRect(tagX, tagY, tagW, tagH, 5);
+      ctx.fill();
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(nameText, px + tileW / 2, tagY + tagH / 2 + 0.5);
+
+      // Floating chat bubble
+      if (p.chatText && Date.now() < p.chatUntil) {
+        const bubbleFont = Math.max(11, Math.round(tileH * 0.34));
+        ctx.font = `600 ${bubbleFont}px system-ui, sans-serif`;
+        const msg = p.chatText.length > 36 ? p.chatText.slice(0, 35) + '…' : p.chatText;
+        const mw = ctx.measureText(msg).width;
+        const bw = mw + 14;
+        const bh = bubbleFont + 10;
+        const bx = px + tileW / 2 - bw / 2;
+        const by = tagY - bh - 6;
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 8);
+        ctx.fill();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(msg, px + tileW / 2, by + bh / 2 + 0.5);
+      }
+    }
+
+    let lastFrameTime = performance.now();
+    let myStepSpeed = 4.2;
+    let myLastStepAt = 0;
+
+    function moveTowards(cur, target, maxStep) {
+      const diff = target - cur;
+      if (Math.abs(diff) <= maxStep) return target;
+      return cur + Math.sign(diff) * maxStep;
+    }
+
+    function computeAdaptiveSpeed(prevStepAt, now) {
+      if (!prevStepAt) return 3.85;
+      const elapsed = now - prevStepAt;
+      if (elapsed > 450) return 3.85;      // Normal walking (~266ms/tile = 3.75 tiles/s)
+      if (elapsed > 190) return 3.85;      // Continuous walking
+      if (elapsed > 95) return 7.5;        // Running shoes (~133ms/tile)
+      return 15.0;                         // Acro/Mach Bike (~67ms/tile)
+    }
+
+    function renderWorldOverlay(now) {
+      requestAnimationFrame(renderWorldOverlay);
+
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
+      lastFrameTime = now;
+
+      const gameCanvas = document.querySelector('#game canvas');
+      if (!gameCanvas || !worldSyncEnabled || !myPos || !myInOverworld || system !== 'gba') {
+        if (worldCanvas.width > 0) worldCtx.clearRect(0, 0, worldCanvas.width, worldCanvas.height);
+        return;
+      }
+
+      const rect = gameCanvas.getBoundingClientRect();
+      if (rect.width < 10 || rect.height < 10) return;
+
+      // Enforce exact 3:2 GBA viewport so sprite & nameplate always align even with black bars
+      const gbaAspect = 1.5;
+      let viewW = rect.width;
+      let viewH = rect.height;
+      let viewX = rect.left;
+      let viewY = rect.top;
+      if (viewW / viewH > gbaAspect + 0.01) {
+        viewW = viewH * gbaAspect;
+        viewX += (rect.width - viewW) / 2;
+      } else if (viewW / viewH < gbaAspect - 0.01) {
+        viewH = viewW / gbaAspect;
+      }
+
+      if (
+        worldCanvas.width !== Math.round(viewW) ||
+        worldCanvas.height !== Math.round(viewH)
+      ) {
+        worldCanvas.width = Math.round(viewW);
+        worldCanvas.height = Math.round(viewH);
+      }
+      worldCanvas.style.left = `${viewX}px`;
+      worldCanvas.style.top = `${viewY}px`;
+      worldCanvas.style.width = `${viewW}px`;
+      worldCanvas.style.height = `${viewH}px`;
+
+      worldCtx.clearRect(0, 0, worldCanvas.width, worldCanvas.height);
+
+      // Lock local camera reference to GBA hardware BG2HOFS/BG2VOFS scroll pixels (zero sliding!)
+      const targetPxX = myPos.x * 16;
+      const targetPxY = myPos.y * 16;
+      if (camScrollPxX === null || camScrollPxY === null) {
+        camScrollPxX = targetPxX;
+        camScrollPxY = targetPxY;
+      } else if (Math.hypot(targetPxX - camScrollPxX, targetPxY - camScrollPxY) > 40) {
+        camScrollPxX = targetPxX;
+        camScrollPxY = targetPxY;
+      } else if (now > bgMovingUntil) {
+        // Gently re-anchor to exact tile coordinates when standing still
+        camScrollPxX = moveTowards(camScrollPxX, targetPxX, 48 * dt);
+        camScrollPxY = moveTowards(camScrollPxY, targetPxY, 48 * dt);
+      }
+      myRenderX = camScrollPxX / 16;
+      myRenderY = camScrollPxY / 16;
+
+      const tileW = worldCanvas.width / 15;
+      const tileH = worldCanvas.height / 10;
+      const centerTileX = typeof myPos.screenTileX === 'number' ? myPos.screenTileX : 7;
+      const centerTileY = typeof myPos.screenTileY === 'number' ? myPos.screenTileY : 4.5;
+
+      // Draw local player's own nameplate above their head
+      {
+        const fontSize = Math.max(10, Math.round(tileH * 0.32));
+        worldCtx.font = `700 ${fontSize}px system-ui, sans-serif`;
+        const tw = worldCtx.measureText(playerName).width;
+        const tagW = tw + 12;
+        const tagH = fontSize + 6;
+        const px = centerTileX * tileW;
+        const py = centerTileY * tileH;
+        const tagX = px + tileW / 2 - tagW / 2;
+        const tagY = py - tileH * 1.05 - tagH;
+        worldCtx.fillStyle = 'rgba(11, 14, 23, 0.78)';
+        worldCtx.beginPath();
+        worldCtx.roundRect(tagX, tagY, tagW, tagH, 5);
+        worldCtx.fill();
+        worldCtx.strokeStyle = '#818cf8';
+        worldCtx.lineWidth = 1.2;
+        worldCtx.stroke();
+        worldCtx.fillStyle = '#ffffff';
+        worldCtx.textAlign = 'center';
+        worldCtx.textBaseline = 'middle';
+        worldCtx.fillText(playerName, px + tileW / 2, tagY + tagH / 2 + 0.5);
+      }
+
+      const otherMapPlayers = [];
+      for (const p of remotePlayers.values()) {
+        if (p.mapGroup !== myPos.mapGroup || p.mapNum !== myPos.mapNum) {
+          otherMapPlayers.push(p);
+          continue;
+        }
+        if (!p.inOverworld && !p.spriteImg) continue;
+
+        // Tight sub-tile tracking from remote player's live GBA camera scroll
+        const dist = Math.hypot(p.x - p.renderX, p.y - p.renderY);
+        if (dist > 5) {
+          p.renderX = p.x;
+          p.renderY = p.y;
+        } else if (dist > 0.005) {
+          const speed = dist <= 0.45 ? Math.max(4.2, dist * 16) : (p.stepSpeed || 3.85);
+          p.renderX = moveTowards(p.renderX, p.x, speed * dt);
+          p.renderY = moveTowards(p.renderY, p.y, speed * dt);
+          p.walkPhase += 14 * dt;
+        } else {
+          p.renderX = p.x;
+          p.renderY = p.y;
+          p.walkPhase = 0;
+        }
+
+        const relX = p.renderX - myRenderX;
+        const relY = p.renderY - myRenderY;
+        // Strictly hide remote players outside the 15x10 GBA viewport
+        if (relX < -8 || relX > 8 || relY < -5.5 || relY > 5.8) continue;
+
+        const screenX = (centerTileX + relX) * tileW;
+        const screenY = (centerTileY + relY) * tileH;
+        drawTrainerSprite(worldCtx, screenX, screenY, tileW, tileH, p);
+      }
+
+      // Show a compact HUD indicator in top-left for friends currently in another house/map
+      if (otherMapPlayers.length > 0) {
+        const hudFont = Math.max(10, Math.round(tileH * 0.28));
+        worldCtx.font = `600 ${hudFont}px system-ui, sans-serif`;
+        let hudY = 8;
+        for (const p of otherMapPlayers) {
+          const label = `📍 ${p.playerName} · Map ${p.mapGroup}:${p.mapNum} (${Math.round(p.x)}, ${Math.round(p.y)})`;
+          const lw = worldCtx.measureText(label).width;
+          const bw = lw + 14;
+          const bh = hudFont + 8;
+          worldCtx.fillStyle = 'rgba(11, 14, 23, 0.72)';
+          worldCtx.beginPath();
+          worldCtx.roundRect(8, hudY, bw, bh, 6);
+          worldCtx.fill();
+          worldCtx.strokeStyle = p.color;
+          worldCtx.lineWidth = 1;
+          worldCtx.stroke();
+          worldCtx.fillStyle = '#e2e8f0';
+          worldCtx.textAlign = 'left';
+          worldCtx.textBaseline = 'middle';
+          worldCtx.fillText(label, 15, hudY + bh / 2 + 0.5);
+          hudY += bh + 4;
+        }
+      }
+    }
+
+    let lastEmittedSpriteKey = '';
+
+    function startOverworldSyncLoop() {
+      if (system !== 'gba') return;
+      requestAnimationFrame(renderWorldOverlay);
+
+      // 33ms (30Hz) polling for snappy, smooth MMO-like movement & live walking animation frames
+      setInterval(() => {
+        if (!worldSyncEnabled || !gameReady) return;
+        const pos = readGbaPlayerPos();
+        if (!pos) return;
+
+        const mapChanged = !myPos || myPos.mapGroup !== pos.mapGroup || myPos.mapNum !== pos.mapNum;
+        if (!mapChanged && (myPos.x !== pos.x || myPos.y !== pos.y)) {
+          const now = performance.now();
+          myStepSpeed = computeAdaptiveSpeed(myLastStepAt, now);
+          myLastStepAt = now;
+          bgMovingUntil = now + 200;
+        }
+        myPos = pos;
+        if (pos.inOverworld) lastOverworldSeenAt = Date.now();
+        // Tolerate brief sprite-detection gaps (walk frames, warps/fades) to avoid flicker
+        myInOverworld = Date.now() - lastOverworldSeenAt < 1500;
+        if (mapChanged) {
+          camScrollPxX = pos.x * 16;
+          camScrollPxY = pos.y * 16;
+          prevBgHofs = null;
+          prevBgVofs = null;
+          bgMovingUntil = 0;
+          myRenderX = pos.x;
+          myRenderY = pos.y;
+        }
+
+        const subX = camScrollPxX !== null ? Math.round(camScrollPxX / 2) / 8 : pos.x;
+        const subY = camScrollPxY !== null ? Math.round(camScrollPxY / 2) / 8 : pos.y;
+        const key = `${pos.inOverworld ? 1 : 0}:${pos.mapGroup}:${pos.mapNum}:${subX}:${subY}:${pos.dir}:${pos.spriteKey}`;
+        if (key !== lastSentPosKey) {
+          lastSentPosKey = key;
+          const spriteChanged = pos.sprite && pos.spriteKey && pos.spriteKey !== lastEmittedSpriteKey;
+          if (spriteChanged) lastEmittedSpriteKey = pos.spriteKey;
+
+          window.parent.postMessage({
+            type: 'local_pos',
+            pos: {
+              mapGroup: pos.mapGroup,
+              mapNum: pos.mapNum,
+              x: pos.x,
+              y: pos.y,
+              subX,
+              subY,
+              dir: pos.dir,
+              inOverworld: pos.inOverworld,
+              spriteKey: pos.spriteKey,
+              sprite: spriteChanged ? pos.sprite : null,
+              spriteW: pos.spriteW,
+              spriteH: pos.spriteH,
+            },
+          }, '*');
+        }
+      }, 33);
+    }
+
+    // =========================================================================
+    // SILENT AUTO-SYNC SAVE (when player saves in-game)
+    // =========================================================================
+
+    let lastSaveChecksum = '';
+
+    function computeQuickHash(bytes) {
+      let h = 2166136261;
+      for (let i = 0; i < bytes.length; i += 4) {
+        h ^= bytes[i];
+        h = Math.imul(h, 16777619);
+      }
+      return `${bytes.length}:${h >>> 0}`;
+    }
+
+    function getSaveBytes() {
+      const gm = window.EJS_emulator && window.EJS_emulator.gameManager;
+      if (!gm) return null;
+      if (typeof gm.getSaveFile === 'function') {
+        const data = gm.getSaveFile();
+        if (data && data.length > 0) return new Uint8Array(data);
+      }
+      if (gm.FS && typeof gm.getSaveFilePath === 'function') {
+        try {
+          const p = gm.getSaveFilePath();
+          if (gm.FS.analyzePath(p).exists) {
+            return new Uint8Array(gm.FS.readFile(p));
+          }
+        } catch (_) {}
+      }
+      return null;
+    }
+
+    async function tryLoadServerSave() {
+      try {
+        const res = await fetch(`/api/saves/${encodeURIComponent(roomId)}/${encodeURIComponent(playerName)}`);
+        if (!res.ok) return;
+        const buf = await res.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        if (bytes.length === 0) return;
+
+        const gm = window.EJS_emulator && window.EJS_emulator.gameManager;
+        if (!gm || !gm.FS || !gm.getSaveFilePath) return;
+
+        const savePath = gm.getSaveFilePath();
+        const dir = savePath.substring(0, savePath.lastIndexOf('/'));
+        try { gm.FS.mkdirTree(dir); } catch (_) {}
+        gm.FS.writeFile(savePath, bytes);
+        if (typeof gm.loadSaveFiles === 'function') {
+          gm.loadSaveFiles();
+        }
+        lastSaveChecksum = computeQuickHash(bytes);
+      } catch (_) {}
+    }
+
+    function startSilentAutoSyncSave() {
+      setInterval(async () => {
+        if (!gameReady || !roomId) return;
+        const bytes = getSaveBytes();
+        if (!bytes || bytes.length === 0) return;
+        const hash = computeQuickHash(bytes);
+        if (hash === lastSaveChecksum) return;
+        lastSaveChecksum = hash;
+        try {
+          await fetch(
+            `/api/saves/${encodeURIComponent(roomId)}/${encodeURIComponent(playerName)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/octet-stream' },
+              body: bytes,
+            }
+          );
+        } catch (_) {}
+      }, 12000);
+    }
+
+    window.EJS_onGameStart = function () {
+      gameReady = true;
+      window.parent.postMessage({ type: 'emulator_ready' }, '*');
+      setTimeout(() => {
+        tryLoadServerSave();
+        startOverworldSyncLoop();
+        startSilentAutoSyncSave();
+      }, 800);
+    };
+
+    const captureCanvas = document.createElement('canvas');
+    const captureCtx = captureCanvas.getContext('2d');
+    const rtcPeers = new Map(); // watcherId -> RTCPeerConnection
+    let localCanvasStream = null;
+
+    function getLocalCanvasStream() {
+      const srcCanvas = document.querySelector('#game canvas');
+      if (!srcCanvas || typeof srcCanvas.captureStream !== 'function') return null;
+      if (!localCanvasStream || localCanvasStream.getVideoTracks().every((t) => t.readyState === 'ended')) {
+        localCanvasStream = srcCanvas.captureStream(30);
+      }
+      return localCanvasStream;
+    }
+
+    function closeRtcPeer(watcherId) {
+      const pc = rtcPeers.get(watcherId);
+      if (pc) {
+        try { pc.close(); } catch (_) {}
+        rtcPeers.delete(watcherId);
+      }
+    }
+
+    async function startRtcBroadcast(watcherId) {
+      if (!watcherId || typeof RTCPeerConnection !== 'function') {
+        window.parent.postMessage({ type: 'rtc_unsupported', watcherId }, '*');
+        return;
+      }
+      const stream = getLocalCanvasStream();
+      if (!stream) {
+        window.parent.postMessage({ type: 'rtc_unsupported', watcherId }, '*');
+        return;
+      }
+      closeRtcPeer(watcherId);
+      try {
+        const pc = new RTCPeerConnection({
+          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+        });
+        rtcPeers.set(watcherId, pc);
+        for (const track of stream.getTracks()) {
+          if ('contentHint' in track) track.contentHint = 'detail';
+          const sender = pc.addTrack(track, stream);
+          if (sender && typeof sender.getParameters === 'function' && typeof sender.setParameters === 'function') {
+            try {
+              const params = sender.getParameters();
+              if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+              params.encodings[0].maxBitrate = 4500000;
+              params.encodings[0].scaleResolutionDownBy = 1;
+              params.degradationPreference = 'maintain-resolution';
+              sender.setParameters(params).catch(() => {});
+            } catch (_) {}
+          }
+        }
+        pc.onicecandidate = (e) => {
+          if (e.candidate) {
+            window.parent.postMessage(
+              { type: 'rtc_signal_out', to: watcherId, signal: { candidate: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate } },
+              '*'
+            );
+          }
+        };
+        pc.onconnectionstatechange = () => {
+          if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+            closeRtcPeer(watcherId);
+          }
+        };
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        window.parent.postMessage(
+          { type: 'rtc_signal_out', to: watcherId, signal: { sdp: pc.localDescription.toJSON ? pc.localDescription.toJSON() : pc.localDescription } },
+          '*'
+        );
+      } catch (_) {
+        closeRtcPeer(watcherId);
+        window.parent.postMessage({ type: 'rtc_unsupported', watcherId }, '*');
+      }
+    }
+
+    window.addEventListener('message', async (event) => {
+      const msg = event.data;
+      if (!msg || typeof msg !== 'object') return;
+
+      if (msg.type === 'world_snapshot' && Array.isArray(msg.players)) {
+        remotePlayers.clear();
+        for (const p of msg.players) upsertRemotePlayer(p);
+      }
+
+      if (msg.type === 'remote_pos') {
+        upsertRemotePlayer(msg);
+      }
+
+      if (msg.type === 'remote_left' && msg.socketId) {
+        remotePlayers.delete(msg.socketId);
+      }
+
+      if (msg.type === 'remote_chat' && msg.socketId) {
+        const p = remotePlayers.get(msg.socketId);
+        if (p) {
+          p.chatText = msg.text || '';
+          p.chatUntil = Date.now() + 5500;
+        }
+      }
+
+      if (msg.type === 'calibrated_hint' && msg.hint && msg.hint.addr) {
+        roomCalibratedHint = msg.hint;
+        // Adopt the verified room-wide address immediately if we aren't already using it
+        const currentAddr = calibrated
+          ? (calibrated.mode === 'static' ? calibrated.staticPtr : calibrated.ptrIwramOff)
+          : 0;
+        if (calibrated && currentAddr !== msg.hint.addr) {
+          calibrated = null;
+        }
+      }
+
+      if (msg.type === 'toggle_world_sync') {
+        worldSyncEnabled = Boolean(msg.enabled);
+      }
+
+      if (msg.type === 'rtc_watcher_joined' && msg.watcherId) {
+        startRtcBroadcast(msg.watcherId);
+      }
+
+      if (msg.type === 'rtc_watcher_left' && msg.watcherId) {
+        closeRtcPeer(msg.watcherId);
+      }
+
+      if (msg.type === 'rtc_stop_all') {
+        for (const id of Array.from(rtcPeers.keys())) closeRtcPeer(id);
+      }
+
+      if (msg.type === 'rtc_signal_in' && msg.from && msg.signal) {
+        const pc = rtcPeers.get(msg.from);
+        if (pc) {
+          try {
+            if (msg.signal.sdp) {
+              await pc.setRemoteDescription(new RTCSessionDescription(msg.signal.sdp));
+            } else if (msg.signal.candidate) {
+              await pc.addIceCandidate(new RTCIceCandidate(msg.signal.candidate));
+            }
+          } catch (_) {}
+        }
+      }
+
+      if (msg.type === 'capture_frame') {
+        if (!gameReady) return;
+        const srcCanvas = document.querySelector('#game canvas');
+        if (!srcCanvas || !srcCanvas.width || !srcCanvas.height) return;
+        try {
+          const maxW = 280;
+          const scale = Math.min(1, maxW / srcCanvas.width);
+          captureCanvas.width = Math.max(1, Math.round(srcCanvas.width * scale));
+          captureCanvas.height = Math.max(1, Math.round(srcCanvas.height * scale));
+          captureCtx.drawImage(srcCanvas, 0, 0, captureCanvas.width, captureCanvas.height);
+          captureCanvas.toBlob(
+            (blob) => {
+              if (!blob) return;
+              const reader = new FileReader();
+              reader.onloadend = () => {
+                if (typeof reader.result === 'string') {
+                  window.parent.postMessage({ type: 'frame_data', image: reader.result }, '*');
+                }
+              };
+              reader.readAsDataURL(blob);
+            },
+            'image/jpeg',
+            0.45
+          );
+        } catch (_) {}
+      }
+    });
+
+    if (!roomId) {
+      showError('Thiếu mã phòng.');
+    } else {
+      const script = document.createElement('script');
+      script.src = 'https://cdn.emulatorjs.org/stable/data/loader.js';
+      script.onerror = () => {
+        showError('Không thể tải EmulatorJS CDN. Kiểm tra kết nối mạng!');
+      };
+      document.body.appendChild(script);
+    }
+  </script>
+</body>
+</html>
