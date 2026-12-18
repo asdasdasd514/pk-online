@@ -52,6 +52,7 @@
   const roomCodeLabel = document.getElementById('room-code-label');
   const copyInviteBtn = document.getElementById('copy-invite-btn');
   const toggleWorldBtn = document.getElementById('toggle-world-btn');
+  const toggleFfBtn = document.getElementById('toggle-ff-btn');
   const toggleShareBtn = document.getElementById('toggle-share-btn');
   const toggleSidebarBtn = document.getElementById('toggle-sidebar-btn');
   const roomBody = document.querySelector('.room-body');
@@ -79,6 +80,7 @@
   let selectedRomFile = null;
   let currentRoom = null;
   let worldSyncEnabled = true;
+  let fastForwardEnabled = false;
   let sharingScreen = true;
   let spectatorCount = 0;
   let spectatingTargetId = null;
@@ -666,12 +668,28 @@
       socket.emit('rtc_signal', { to: msg.to, signal: msg.signal });
     }
 
+    if (msg.type === 'ff_state') {
+      fastForwardEnabled = Boolean(msg.enabled);
+      if (toggleFfBtn) {
+        toggleFfBtn.classList.toggle('active', fastForwardEnabled);
+        toggleFfBtn.textContent = fastForwardEnabled ? '⚡ x2: Bật' : '⚡ x2: Tắt';
+      }
+    }
+
     if (msg.type === 'rtc_unsupported') {
       rtcFallbackEnabled = true;
     }
   });
 
   // ---------- Spectate & Screen Share ----------
+
+  if (toggleFfBtn) {
+    toggleFfBtn.addEventListener('click', () => {
+      if (emulatorIframe.contentWindow) {
+        emulatorIframe.contentWindow.postMessage({ type: 'toggle_fast_forward' }, '*');
+      }
+    });
+  }
 
   toggleWorldBtn.addEventListener('click', () => {
     worldSyncEnabled = !worldSyncEnabled;

@@ -259,8 +259,13 @@
       } catch (_) {}
     })();
 
-    // Force WebGL preserveDrawingBuffer so WebRTC captureStream and fallback JPEG never capture black frames
+    const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    const ndsNormalFrameskip = isMobileDevice ? '2' : '0';
+
+    // Force WebGL preserveDrawingBuffer on desktop & 2D cores so Spectate never goes black;
+    // skip on mobile NDS WebGL2 to avoid tile-GPU readback stalls.
     (function patchWebGLPreserveBuffer() {
+      if (isMobileDevice && system === 'nds') return;
       const origGetContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (type, attrs) {
         if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
@@ -269,9 +274,6 @@
         return origGetContext.call(this, type, attrs);
       };
     })();
-
-    const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-    const ndsNormalFrameskip = isMobileDevice ? '1' : '0';
 
     // Allow Fast Forward up to 2x only; keep Slow Motion & Mouse Lock disabled; force NDS absolute touch
     let coreVarsApplied = false;
@@ -302,15 +304,16 @@
             emu.gameManager.setVariable('desmume_gfx_highres_color_interpolation', 'disabled');
             emu.gameManager.setVariable('desmume_gfx_edgemark', 'disabled');
             emu.gameManager.setVariable('desmume_gfx_linehack', 'disabled');
+            emu.gameManager.setVariable('desmume_sound_interpolation_mode', 'none');
             emu.gameManager.setVariable('melonds_touch_mode', 'Touch');
           }
         }
         const curFF = Boolean(emu.isFastForward);
         if (curFF !== lastFastForwardState) {
           lastFastForwardState = curFF;
+          window.parent.postMessage({ type: 'ff_state', enabled: curFF }, '*');
           if (system === 'nds' && typeof emu.gameManager.setVariable === 'function') {
-            // Skip 2 frames in 2x; 0 on PC 1x (1 on mobile 1x)
-            emu.gameManager.setVariable('desmume_frameskip', curFF ? '2' : ndsNormalFrameskip);
+            emu.gameManager.setVariable('desmume_frameskip', curFF ? (isMobileDevice ? '3' : '2') : ndsNormalFrameskip);
           }
         }
         if (emu.allSettings && emu.allSettings['ff-ratio'] && emu.allSettings['ff-ratio'] !== '2.0') {
@@ -1656,6 +1659,20 @@
 
       if (msg.type === 'toggle_world_sync') {
         worldSyncEnabled = Boolean(msg.enabled);
+      }
+
+      if (msg.type === 'toggle_fast_forward') {
+        const emu = window.EJS_emulator;
+        if (emu && emu.gameManager) {
+          const next = !emu.isFastForward;
+          if (typeof emu.changeSettingOption === 'function') {
+            emu.changeSettingOption('fastForward', next ? 'enabled' : 'disabled', true);
+          } else {
+            emu.isFastForward = next;
+            emu.gameManager.toggleFastForward(next ? 1 : 0);
+          }
+          window.parent.postMessage({ type: 'ff_state', enabled: Boolean(emu.isFastForward) }, '*');
+        }
       }
 
       if (msg.type === 'rtc_watcher_joined' && msg.watcherId) {
