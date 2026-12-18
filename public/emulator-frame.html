@@ -157,9 +157,8 @@
       fullscreen: true,
     };
 
-    // Hide unwanted settings submenus (Speed Options, Save States, Backend Core Options, Exit)
+    // Hide unwanted settings submenus (Save States, Backend Core Options, Exit)
     const BLOCKED_MENU_LABELS = [
-      'speed options',
       'save states',
       'backend core options',
       'exit emulation',
@@ -167,7 +166,7 @@
     function pruneEmulatorMenus() {
       const root = document.getElementById('game');
       if (!root) return;
-      root.querySelectorAll('.ejs_settings_main_bar, button, li').forEach((el) => {
+      root.querySelectorAll('.ejs_settings_main_bar, button, li, label, .ejs_menu_bar_spacer').forEach((el) => {
         const txt = (el.textContent || '').trim().toLowerCase();
         if (!txt) return;
         for (const blocked of BLOCKED_MENU_LABELS) {
@@ -175,11 +174,59 @@
             el.style.display = 'none';
           }
         }
+        // Hide Slow Motion inside Speed Options
+        if (txt.includes('slow motion') || txt.includes('slow-motion')) {
+          const row = el.closest('.ejs_settings_main_bar') || el.closest('li') || el;
+          row.style.display = 'none';
+        }
+      });
+
+      // Restrict Fast Forward Ratio options strictly to 2x
+      root.querySelectorAll('select').forEach((sel) => {
+        const opts = Array.from(sel.options || []);
+        const looksLikeSpeedRatio = opts.some((o) =>
+          /^(1\.5|2(\.0+)?|3(\.0+)?|5(\.0+)?|10(\.0+)?|unlimited)x?$/i.test((o.value || o.textContent || '').trim())
+        );
+        if (!looksLikeSpeedRatio) return;
+        for (const opt of opts) {
+          const val = (opt.value || opt.textContent || '').trim().toLowerCase().replace(/x$/, '');
+          const keep = val === '2' || val === '2.0';
+          opt.hidden = !keep;
+          opt.disabled = !keep;
+          if (!keep) opt.style.display = 'none';
+        }
+        if (sel.value !== '2' && sel.value !== '2.0') {
+          const twoOpt = opts.find((o) => {
+            const v = (o.value || o.textContent || '').trim().toLowerCase().replace(/x$/, '');
+            return v === '2' || v === '2.0';
+          });
+          if (twoOpt) {
+            sel.value = twoOpt.value;
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        }
       });
     }
     const menuObserver = new MutationObserver(pruneEmulatorMenus);
     menuObserver.observe(document.getElementById('game'), { childList: true, subtree: true });
     setInterval(pruneEmulatorMenus, 1500);
+
+    // Prevent NDS / EmulatorJS from locking the mouse pointer when clicking the screen
+    (function disablePointerLock() {
+      const noop = function () { return Promise.resolve(); };
+      try {
+        Element.prototype.requestPointerLock = noop;
+        if ('webkitRequestPointerLock' in Element.prototype) {
+          Element.prototype.webkitRequestPointerLock = noop;
+        }
+        if ('mozRequestPointerLock' in Element.prototype) {
+          Element.prototype.mozRequestPointerLock = noop;
+        }
+        if (document.exitPointerLock) {
+          document.exitPointerLock();
+        }
+      } catch (_) {}
+    })();
 
     // Force WebGL to keep its drawing buffer so Spectate screen capture is not black
     (function patchWebGLPreserveBuffer() {
@@ -192,14 +239,17 @@
       };
     })();
 
-    // Block fast-forward / slow-motion for fair online play
+    // Allow Fast Forward up to 2x only; keep Slow Motion disabled
     setInterval(() => {
       const emu = window.EJS_emulator;
       if (!emu || !emu.gameManager) return;
       try {
-        if (emu.isFastForward) {
-          emu.isFastForward = false;
-          emu.gameManager.toggleFastForward(0);
+        if (typeof emu.gameManager.setFastForwardRatio === 'function') {
+          const curRatio = Number(emu.fastForwardRatio || 2);
+          if (curRatio !== 2) {
+            emu.fastForwardRatio = 2;
+            emu.gameManager.setFastForwardRatio(2);
+          }
         }
         if (emu.isSlowMotion) {
           emu.isSlowMotion = false;
@@ -218,6 +268,9 @@
     window.EJS_color = '#6366f1';
     window.EJS_threads = false;
     window.EJS_backgroundBlur = false;
+    window.EJS_defaultOptions = {
+      'fast-forward-ratio': '2.0',
+    };
 
     // =========================================================================
     // GBA OVERWORLD SYNC (UNIVERSAL GEN 3 + DECOMP HACK RAM READER & OVERLAY)
