@@ -239,11 +239,23 @@
       };
     })();
 
-    // Allow Fast Forward up to 2x only; keep Slow Motion disabled
+    // Allow Fast Forward up to 2x only; keep Slow Motion & Mouse Lock disabled; force NDS absolute touch
+    let ndsTouchApplied = false;
     setInterval(() => {
       const emu = window.EJS_emulator;
       if (!emu || !emu.gameManager) return;
       try {
+        if (emu.enableMouseLock) {
+          emu.enableMouseLock = false;
+        }
+        if (!ndsTouchApplied && system === 'nds') {
+          ndsTouchApplied = true;
+          if (typeof emu.gameManager.setVariable === 'function') {
+            emu.gameManager.setVariable('lockMouse', 'disabled');
+            emu.gameManager.setVariable('desmume_pointer_type', 'touch');
+            emu.gameManager.setVariable('melonds_touch_mode', 'Touch');
+          }
+        }
         if (typeof emu.gameManager.setFastForwardRatio === 'function') {
           const curRatio = Number(emu.fastForwardRatio || 2);
           if (curRatio !== 2) {
@@ -270,6 +282,9 @@
     window.EJS_backgroundBlur = false;
     window.EJS_defaultOptions = {
       'fast-forward-ratio': '2.0',
+      'lockMouse': 'disabled',
+      'desmume_pointer_type': 'touch',
+      'melonds_touch_mode': 'Touch',
     };
 
     // =========================================================================
