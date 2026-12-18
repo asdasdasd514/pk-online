@@ -243,6 +243,7 @@
 
     // Allow Fast Forward up to 2x only; keep Slow Motion & Mouse Lock disabled; force NDS absolute touch
     let coreVarsApplied = false;
+    let lastFastForwardState = null;
     setInterval(() => {
       const emu = window.EJS_emulator;
       if (!emu || !emu.gameManager) return;
@@ -263,6 +264,14 @@
             emu.gameManager.setVariable('desmume_frameskip', '1');
             emu.gameManager.setVariable('desmume_internal_resolution', '256x192');
             emu.gameManager.setVariable('melonds_touch_mode', 'Touch');
+          }
+        }
+        const curFF = Boolean(emu.isFastForward);
+        if (curFF !== lastFastForwardState) {
+          lastFastForwardState = curFF;
+          if (system === 'nds' && typeof emu.gameManager.setVariable === 'function') {
+            // Skip extra hidden 3D frames during 2x so game logic & audio stay smooth
+            emu.gameManager.setVariable('desmume_frameskip', curFF ? '2' : '1');
           }
         }
         if (emu.allSettings && emu.allSettings['ff-ratio'] && emu.allSettings['ff-ratio'] !== '2.0') {
