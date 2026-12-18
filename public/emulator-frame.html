@@ -284,7 +284,7 @@
           if (system === 'nds' && typeof emu.gameManager.setVariable === 'function') {
             emu.gameManager.setVariable('lockMouse', 'disabled');
             emu.gameManager.setVariable('desmume_pointer_type', 'touch');
-            emu.gameManager.setVariable('desmume_frameskip', '1');
+            emu.gameManager.setVariable('desmume_frameskip', '0');
             emu.gameManager.setVariable('desmume_num_cores', String(Math.min(4, Math.max(2, navigator.hardwareConcurrency || 2))));
             emu.gameManager.setVariable('desmume_internal_resolution', '256x192');
             emu.gameManager.setVariable('desmume_advanced_timing', 'disabled');
@@ -300,8 +300,8 @@
         if (curFF !== lastFastForwardState) {
           lastFastForwardState = curFF;
           if (system === 'nds' && typeof emu.gameManager.setVariable === 'function') {
-            // Skip extra hidden 3D frames during 2x so game logic & audio stay smooth
-            emu.gameManager.setVariable('desmume_frameskip', curFF ? '3' : '1');
+            // 0 = full smooth 60fps at 1x; 1 = light skip only during 2x
+            emu.gameManager.setVariable('desmume_frameskip', curFF ? '1' : '0');
           }
         }
         if (emu.allSettings && emu.allSettings['ff-ratio'] && emu.allSettings['ff-ratio'] !== '2.0') {
@@ -334,7 +334,7 @@
       'ff-ratio': '2.0',
       'lockMouse': 'disabled',
       'desmume_pointer_type': 'touch',
-      'desmume_frameskip': '1',
+      'desmume_frameskip': '0',
       'desmume_num_cores': ndsCores,
       'desmume_internal_resolution': '256x192',
       'desmume_advanced_timing': 'disabled',
