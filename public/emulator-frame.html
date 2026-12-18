@@ -37,6 +37,27 @@
       color: #fca5a5;
       z-index: 20;
     }
+    /* Prevent EmulatorJS bottom bar from blocking the bottom edge of the NDS touchscreen (UPPER/DELETE/OK) */
+    .ejs_menu_bar_hidden,
+    .ejs_menu_bar_hidden * {
+      pointer-events: none !important;
+    }
+    body.is-nds .ejs_menu_bar {
+      left: 8px !important;
+      right: auto !important;
+      bottom: 8px !important;
+      width: auto !important;
+      border-radius: 10px !important;
+      background: rgba(15, 20, 34, 0.88) !important;
+      border: 1px solid rgba(255, 255, 255, 0.12) !important;
+      pointer-events: none !important;
+    }
+    body.is-nds .ejs_menu_bar:not(.ejs_menu_bar_hidden) .ejs_menu_button {
+      pointer-events: auto !important;
+    }
+    body.is-nds .ejs_menu_bar .ejs_menu_bar_spacer {
+      display: none !important;
+    }
   </style>
 </head>
 <body>
@@ -48,6 +69,7 @@
     const params = new URLSearchParams(window.location.search);
     const roomId = params.get('roomId') || '';
     const system = (params.get('system') || 'gba').toLowerCase();
+    if (system === 'nds') document.body.classList.add('is-nds');
     const requestedCore = (params.get('core') || '').toLowerCase();
     const romName = params.get('romName') || 'pokemon';
     const playerName = params.get('playerName') || 'Trainer';
