@@ -709,12 +709,12 @@
 
   function startFrameCaptureLoop() {
     stopFrameCaptureLoop();
-    // Fallback JPEG capture only if WebRTC canvas.captureStream is unsupported
+    // Fallback JPEG capture when WebRTC canvas.captureStream or P2P NAT fails
     frameInterval = setInterval(() => {
       if (rtcFallbackEnabled && sharingScreen && spectatorCount > 0 && emulatorIframe.contentWindow) {
         emulatorIframe.contentWindow.postMessage({ type: 'capture_frame' }, '*');
       }
-    }, 750);
+    }, 400);
   }
 
   function stopFrameCaptureLoop() {
@@ -724,7 +724,17 @@
     }
   }
 
+  let rtcConnectTimer = null;
+
+  function clearRtcConnectTimer() {
+    if (rtcConnectTimer) {
+      clearTimeout(rtcConnectTimer);
+      rtcConnectTimer = null;
+    }
+  }
+
   function closeWatcherPc() {
+    clearRtcConnectTimer();
     if (watcherPc) {
       try { watcherPc.close(); } catch (_) {}
       watcherPc = null;
@@ -767,9 +777,15 @@
     spectatingTargetId = user.socketId;
     spectateTargetName.textContent = user.playerName;
     spectateImg.classList.remove('loaded');
+    spectateWaiting.textContent = 'Đang kết nối luồng trực tiếp...';
     spectateWaiting.style.display = 'block';
     spectatePanel.classList.remove('hidden');
     socket.emit('spectate_start', { targetSocketId: user.socketId });
+    rtcConnectTimer = setTimeout(() => {
+      if (spectatingTargetId === user.socketId && !spectateVideo.classList.contains('loaded') && !spectateImg.classList.contains('loaded')) {
+        socket.emit('rtc_fallback_start', { targetSocketId: user.socketId });
+      }
+    }, 4500);
   }
 
   function stopSpectating() {
@@ -857,6 +873,11 @@
     }
   });
 
+  socket.on('rtc_fallback_enable', () => {
+    rtcFallbackEnabled = true;
+    startFrameCaptureLoop();
+  });
+
   socket.on('rtc_signal', async ({ from, signal }) => {
     if (!from || !signal) return;
     if (signal.sdp && signal.sdp.type === 'offer') {
@@ -864,14 +885,28 @@
       closeWatcherPc();
       try {
         watcherPc = new RTCPeerConnection({
-          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' },
+            { urls: 'stun:stun.cloudflare.com:3478' },
+          ],
         });
         watcherPc.ontrack = (e) => {
           if (e.streams && e.streams[0]) {
+            clearRtcConnectTimer();
             spectateVideo.srcObject = e.streams[0];
             spectateVideo.classList.add('loaded');
             spectateImg.classList.remove('loaded');
             spectateWaiting.style.display = 'none';
+            spectateVideo.play().catch(() => {});
+          }
+        };
+        watcherPc.oniceconnectionstatechange = () => {
+          if (!watcherPc) return;
+          if (watcherPc.iceConnectionState === 'failed' || watcherPc.iceConnectionState === 'disconnected') {
+            if (spectatingTargetId === from) {
+              socket.emit('rtc_fallback_start', { targetSocketId: from });
+            }
           }
         };
         watcherPc.onicecandidate = (e) => {

@@ -913,6 +913,13 @@ io.on('connection', (socket) => {
     io.to(to).emit('rtc_signal', { from: socket.id, signal });
   });
 
+  socket.on('rtc_fallback_start', ({ targetSocketId }) => {
+    if (!currentRoomId || !targetSocketId) return;
+    const targetUser = roomOnline.get(currentRoomId)?.get(targetSocketId);
+    if (!targetUser) return;
+    io.to(targetSocketId).emit('rtc_fallback_enable');
+  });
+
   socket.on('spectate_stop', () => {
     stopSpectating(socket.id);
     if (currentRoomId) {

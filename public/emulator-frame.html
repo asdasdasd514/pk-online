@@ -251,10 +251,8 @@
       } catch (_) {}
     })();
 
-    // Force WebGL to keep its drawing buffer on lightweight 2D cores (GBA/GB) so Spectate capture is never black;
-    // avoid forcing preserveDrawingBuffer on heavy 3D NDS cores to prevent GPU stall and audio crackling.
+    // Force WebGL to keep its drawing buffer so Spectate screen capture (WebRTC & fallback) is never black
     (function patchWebGLPreserveBuffer() {
-      if (system === 'nds') return;
       const origGetContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (type, attrs) {
         if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
@@ -1520,7 +1518,11 @@
       closeRtcPeer(watcherId);
       try {
         const pc = new RTCPeerConnection({
-          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' },
+            { urls: 'stun:stun.cloudflare.com:3478' },
+          ],
         });
         rtcPeers.set(watcherId, pc);
         for (const track of stream.getTracks()) {
@@ -1632,7 +1634,7 @@
         const srcCanvas = document.querySelector('#game canvas');
         if (!srcCanvas || !srcCanvas.width || !srcCanvas.height) return;
         try {
-          const maxW = 280;
+          const maxW = 480;
           const scale = Math.min(1, maxW / srcCanvas.width);
           captureCanvas.width = Math.max(1, Math.round(srcCanvas.width * scale));
           captureCanvas.height = Math.max(1, Math.round(srcCanvas.height * scale));
@@ -1649,7 +1651,7 @@
               reader.readAsDataURL(blob);
             },
             'image/jpeg',
-            0.45
+            0.68
           );
         } catch (_) {}
       }
