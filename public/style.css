@@ -388,6 +388,7 @@ select:focus {
   display: flex;
   flex-direction: column;
   background: #07090f;
+  min-width: 0;
   min-height: 0;
 }
 .emulator-iframe {
@@ -410,6 +411,7 @@ select:focus {
   flex-direction: column;
   background: var(--panel);
   border-left: 1px solid var(--border);
+  min-width: 0;
   min-height: 0;
 }
 .sidebar-tabs {
@@ -1429,6 +1431,19 @@ select:focus {
 @media (max-width: 960px) {
   .auth-shell { grid-template-columns: 1fr; max-width: 440px; }
   .lobby-grid { grid-template-columns: 1fr; }
-  .room-body { grid-template-columns: 1fr; grid-template-rows: 60vh 1fr; }
+  #room-view { height: auto; min-height: 100vh; overflow: auto; }
+  .room-body,
+  .room-body.split-spectate,
+  .room-body.wide-mode.split-spectate {
+    grid-template-columns: 1fr;
+    grid-template-rows: 58vh auto;
+  }
+  .room-body.split-spectate {
+    grid-template-rows: 50vh 42vh auto;
+  }
+  .spectate-panel.split-mode {
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
   .sidebar { border-left: none; border-top: 1px solid var(--border); }
 }

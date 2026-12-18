@@ -733,8 +733,8 @@
     }
   }
 
-  function closeWatcherPc() {
-    clearRtcConnectTimer();
+  function closeWatcherPc(keepTimer = false) {
+    if (!keepTimer) clearRtcConnectTimer();
     if (watcherPc) {
       try { watcherPc.close(); } catch (_) {}
       watcherPc = null;
@@ -882,7 +882,7 @@
     if (!from || !signal) return;
     if (signal.sdp && signal.sdp.type === 'offer') {
       if (from !== spectatingTargetId) return;
-      closeWatcherPc();
+      closeWatcherPc(true);
       try {
         watcherPc = new RTCPeerConnection({
           iceServers: [
@@ -893,11 +893,15 @@
         });
         watcherPc.ontrack = (e) => {
           if (e.streams && e.streams[0]) {
-            clearRtcConnectTimer();
             spectateVideo.srcObject = e.streams[0];
-            spectateVideo.classList.add('loaded');
-            spectateImg.classList.remove('loaded');
-            spectateWaiting.style.display = 'none';
+            spectateVideo.onloadeddata = () => {
+              if (spectateVideo.videoWidth > 0) {
+                clearRtcConnectTimer();
+                spectateVideo.classList.add('loaded');
+                spectateImg.classList.remove('loaded');
+                spectateWaiting.style.display = 'none';
+              }
+            };
             spectateVideo.play().catch(() => {});
           }
         };

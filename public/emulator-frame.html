@@ -251,9 +251,8 @@
       } catch (_) {}
     })();
 
-    // Force WebGL preserveDrawingBuffer on 2D cores (GBA/GB); skip on heavy 3D NDS so GPU stays fast
+    // Force WebGL preserveDrawingBuffer so WebRTC captureStream and fallback JPEG never capture black frames
     (function patchWebGLPreserveBuffer() {
-      if (system === 'nds') return;
       const origGetContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (type, attrs) {
         if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
@@ -262,6 +261,9 @@
         return origGetContext.call(this, type, attrs);
       };
     })();
+
+    const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    const ndsNormalFrameskip = isMobileDevice ? '1' : '0';
 
     // Allow Fast Forward up to 2x only; keep Slow Motion & Mouse Lock disabled; force NDS absolute touch
     let coreVarsApplied = false;
@@ -283,7 +285,7 @@
           if (system === 'nds' && typeof emu.gameManager.setVariable === 'function') {
             emu.gameManager.setVariable('lockMouse', 'disabled');
             emu.gameManager.setVariable('desmume_pointer_type', 'touch');
-            emu.gameManager.setVariable('desmume_frameskip', '0');
+            emu.gameManager.setVariable('desmume_frameskip', ndsNormalFrameskip);
             emu.gameManager.setVariable('desmume_num_cores', String(Math.min(4, Math.max(2, navigator.hardwareConcurrency || 2))));
             emu.gameManager.setVariable('desmume_internal_resolution', '256x192');
             emu.gameManager.setVariable('desmume_advanced_timing', 'disabled');
@@ -299,8 +301,8 @@
         if (curFF !== lastFastForwardState) {
           lastFastForwardState = curFF;
           if (system === 'nds' && typeof emu.gameManager.setVariable === 'function') {
-            // 0 = full smooth 60fps at 1x; 2 = boost x2 speed while keeping ~35-45 visual fps
-            emu.gameManager.setVariable('desmume_frameskip', curFF ? '2' : '0');
+            // Skip 2 frames in 2x; 0 on PC 1x (1 on mobile 1x)
+            emu.gameManager.setVariable('desmume_frameskip', curFF ? '2' : ndsNormalFrameskip);
           }
         }
         if (emu.allSettings && emu.allSettings['ff-ratio'] && emu.allSettings['ff-ratio'] !== '2.0') {
@@ -333,7 +335,7 @@
       'ff-ratio': '2.0',
       'lockMouse': 'disabled',
       'desmume_pointer_type': 'touch',
-      'desmume_frameskip': '0',
+      'desmume_frameskip': ndsNormalFrameskip,
       'desmume_num_cores': ndsCores,
       'desmume_internal_resolution': '256x192',
       'desmume_advanced_timing': 'disabled',
