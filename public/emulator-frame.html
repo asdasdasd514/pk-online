@@ -67,16 +67,16 @@
       errorBanner.style.display = 'flex';
     }
 
-    // Resolve EmulatorJS core name safely
+    // Resolve EmulatorJS core name safely (prefer lighter desmume2015 for smooth NDS audio/FPS)
     function resolveEjsCore() {
       if (system === 'gba') {
         return requestedCore === 'vba_next' ? 'vba_next' : 'gba';
       }
       if (system === 'nds') {
-        if (requestedCore === 'melonds' || requestedCore === 'desmume2015' || requestedCore === 'desmume') {
+        if (requestedCore === 'melonds' || requestedCore === 'desmume2015') {
           return requestedCore;
         }
-        return 'nds';
+        return 'desmume2015';
       }
       return system || 'gba';
     }
@@ -228,8 +228,10 @@
       } catch (_) {}
     })();
 
-    // Force WebGL to keep its drawing buffer so Spectate screen capture is not black
+    // Force WebGL to keep its drawing buffer on lightweight 2D cores (GBA/GB) so Spectate capture is never black;
+    // avoid forcing preserveDrawingBuffer on heavy 3D NDS cores to prevent GPU stall and audio crackling.
     (function patchWebGLPreserveBuffer() {
+      if (system === 'nds') return;
       const origGetContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (type, attrs) {
         if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
@@ -240,7 +242,7 @@
     })();
 
     // Allow Fast Forward up to 2x only; keep Slow Motion & Mouse Lock disabled; force NDS absolute touch
-    let ndsTouchApplied = false;
+    let coreVarsApplied = false;
     setInterval(() => {
       const emu = window.EJS_emulator;
       if (!emu || !emu.gameManager) return;
@@ -248,19 +250,24 @@
         if (emu.enableMouseLock) {
           emu.enableMouseLock = false;
         }
-        if (!ndsTouchApplied && system === 'nds') {
-          ndsTouchApplied = true;
-          if (typeof emu.gameManager.setVariable === 'function') {
+        if (!coreVarsApplied) {
+          coreVarsApplied = true;
+          if (typeof emu.changeSettingOption === 'function') {
+            emu.changeSettingOption('ff-ratio', '2.0', true);
+          } else if (typeof emu.gameManager.setFastForwardRatio === 'function') {
+            emu.gameManager.setFastForwardRatio(2.0);
+          }
+          if (system === 'nds' && typeof emu.gameManager.setVariable === 'function') {
             emu.gameManager.setVariable('lockMouse', 'disabled');
             emu.gameManager.setVariable('desmume_pointer_type', 'touch');
+            emu.gameManager.setVariable('desmume_frameskip', '1');
+            emu.gameManager.setVariable('desmume_internal_resolution', '256x192');
             emu.gameManager.setVariable('melonds_touch_mode', 'Touch');
           }
         }
-        if (typeof emu.gameManager.setFastForwardRatio === 'function') {
-          const curRatio = Number(emu.fastForwardRatio || 2);
-          if (curRatio !== 2) {
-            emu.fastForwardRatio = 2;
-            emu.gameManager.setFastForwardRatio(2);
+        if (emu.allSettings && emu.allSettings['ff-ratio'] && emu.allSettings['ff-ratio'] !== '2.0') {
+          if (typeof emu.changeSettingOption === 'function') {
+            emu.changeSettingOption('ff-ratio', '2.0', true);
           }
         }
         if (emu.isSlowMotion) {
@@ -281,9 +288,11 @@
     window.EJS_threads = false;
     window.EJS_backgroundBlur = false;
     window.EJS_defaultOptions = {
-      'fast-forward-ratio': '2.0',
+      'ff-ratio': '2.0',
       'lockMouse': 'disabled',
       'desmume_pointer_type': 'touch',
+      'desmume_frameskip': '1',
+      'desmume_internal_resolution': '256x192',
       'melonds_touch_mode': 'Touch',
     };
 
