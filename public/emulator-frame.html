@@ -278,6 +278,7 @@
     }, 500);
 
     // Configure EmulatorJS globals before loading loader.js
+    const supportsThreads = typeof window.SharedArrayBuffer === 'function';
     window.EJS_player = '#game';
     window.EJS_core = resolveEjsCore();
     window.EJS_gameUrl = `/api/roms/${encodeURIComponent(roomId)}`;
@@ -285,13 +286,15 @@
     window.EJS_pathtodata = 'https://cdn.emulatorjs.org/stable/data/';
     window.EJS_startOnLoaded = true;
     window.EJS_color = '#6366f1';
-    window.EJS_threads = false;
+    window.EJS_threads = supportsThreads;
     window.EJS_backgroundBlur = false;
     window.EJS_defaultOptions = {
+      'ejs_threads': supportsThreads ? 'enabled' : 'disabled',
       'ff-ratio': '2.0',
       'lockMouse': 'disabled',
       'desmume_pointer_type': 'touch',
       'desmume_frameskip': '1',
+      'desmume_num_cores': '2',
       'desmume_internal_resolution': '256x192',
       'melonds_touch_mode': 'Touch',
     };

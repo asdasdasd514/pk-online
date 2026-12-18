@@ -348,6 +348,13 @@ app.get('/healthz', (_req, res) => {
   res.json({ ok: true, storage: mongoDb ? 'mongodb' : 'local' });
 });
 
+// Enable crossOriginIsolated (SharedArrayBuffer) so EmulatorJS can use multi-threaded WASM cores for 60 FPS NDS
+app.use((_req, res, next) => {
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+  next();
+});
+
 app.use(express.json());
 app.use(
   express.static(path.join(__dirname, 'public'), {
