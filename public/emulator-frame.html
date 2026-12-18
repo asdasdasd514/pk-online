@@ -43,16 +43,17 @@
       pointer-events: none !important;
     }
     body.is-nds .ejs_menu_bar {
-      left: 8px !important;
-      right: auto !important;
+      left: auto !important;
+      right: 8px !important;
       bottom: 8px !important;
       width: auto !important;
       border-radius: 10px !important;
-      background: rgba(15, 20, 34, 0.88) !important;
-      border: 1px solid rgba(255, 255, 255, 0.12) !important;
-      pointer-events: none !important;
+      background: rgba(15, 20, 34, 0.9) !important;
+      border: 1px solid rgba(255, 255, 255, 0.14) !important;
+      z-index: 50 !important;
     }
-    body.is-nds .ejs_menu_bar:not(.ejs_menu_bar_hidden) .ejs_menu_button {
+    body.is-nds .ejs_menu_bar:not(.ejs_menu_bar_hidden),
+    body.is-nds .ejs_menu_bar:not(.ejs_menu_bar_hidden) * {
       pointer-events: auto !important;
     }
     body.is-nds .ejs_menu_bar .ejs_menu_bar_spacer {
