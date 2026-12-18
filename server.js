@@ -680,6 +680,7 @@ app.get('/api/roms/:roomId', async (req, res) => {
   if (!romPath || !fs.existsSync(romPath)) {
     return res.status(404).json({ error: 'File ROM không còn tồn tại trên server' });
   }
+  res.setHeader('Cache-Control', 'public, max-age=604800');
   res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(room.romOriginalName)}"`);
   res.sendFile(romPath);
 });

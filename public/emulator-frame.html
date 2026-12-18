@@ -251,8 +251,9 @@
       } catch (_) {}
     })();
 
-    // Force WebGL to keep its drawing buffer so Spectate screen capture (WebRTC & fallback) is never black
+    // Force WebGL preserveDrawingBuffer on 2D cores (GBA/GB); skip on heavy 3D NDS so GPU stays fast
     (function patchWebGLPreserveBuffer() {
+      if (system === 'nds') return;
       const origGetContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (type, attrs) {
         if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
@@ -298,8 +299,8 @@
         if (curFF !== lastFastForwardState) {
           lastFastForwardState = curFF;
           if (system === 'nds' && typeof emu.gameManager.setVariable === 'function') {
-            // 0 = full smooth 60fps at 1x; 1 = light skip only during 2x
-            emu.gameManager.setVariable('desmume_frameskip', curFF ? '1' : '0');
+            // 0 = full smooth 60fps at 1x; 2 = boost x2 speed while keeping ~35-45 visual fps
+            emu.gameManager.setVariable('desmume_frameskip', curFF ? '2' : '0');
           }
         }
         if (emu.allSettings && emu.allSettings['ff-ratio'] && emu.allSettings['ff-ratio'] !== '2.0') {
