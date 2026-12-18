@@ -99,6 +99,26 @@ async function ensureRomOnDisk(room) {
   if (!room || !room.romFilename) return null;
   const romPath = path.join(ROMS_DIR, room.romFilename);
   if (fs.existsSync(romPath)) return romPath;
+
+  if (room.romUrl) {
+    const res = await fetch(room.romUrl, { redirect: 'follow' });
+    if (!res.ok || !res.body) {
+      throw new Error(`Không tải được ROM từ URL (HTTP ${res.status})`);
+    }
+    const tmpPath = `${romPath}.downloading`;
+    const { Readable } = require('stream');
+    await new Promise((resolve, reject) => {
+      const readStream = Readable.fromWeb(res.body);
+      const writeStream = fs.createWriteStream(tmpPath);
+      readStream.on('error', reject);
+      writeStream.on('error', reject);
+      writeStream.on('finish', resolve);
+      readStream.pipe(writeStream);
+    });
+    fs.renameSync(tmpPath, romPath);
+    return romPath;
+  }
+
   if (!romsBucket || !mongoDb) return null;
 
   const fileDoc = await mongoDb.collection('roms.files').findOne({ filename: room.romFilename });
@@ -538,23 +558,36 @@ app.post('/api/rooms', uploadRom.single('rom'), async (req, res) => {
       }
       return res.status(403).json({ error: 'Chỉ tài khoản Admin (nqbu) mới có quyền thêm ROM game!' });
     }
-    if (!req.file) {
-      return res.status(400).json({ error: 'Vui lòng chọn file ROM (.gba, .nds, .gb, .gbc, .zip)' });
+    const rawRomUrl = String(req.body?.romUrl || '').trim();
+    if (!req.file && !rawRomUrl) {
+      return res.status(400).json({ error: 'Vui lòng chọn file ROM hoặc dán link tải ROM (.nds, .gba...)' });
+    }
+    if (!req.file && !/^https?:\/\/.+/i.test(rawRomUrl)) {
+      return res.status(400).json({ error: 'Link ROM phải bắt đầu bằng http:// hoặc https://' });
     }
 
-    const detected = detectSystemFromExt(req.file.originalname);
+    let originalName = req.file ? req.file.originalname : '';
+    if (!originalName && rawRomUrl) {
+      try {
+        originalName = decodeURIComponent(path.basename(new URL(rawRomUrl).pathname)) || 'rom.nds';
+      } catch (_) {
+        originalName = 'rom.nds';
+      }
+    }
+
+    const detected = detectSystemFromExt(originalName);
     const system = (req.body.system || detected || 'gba').toLowerCase();
     const validSystems = ['gba', 'nds', 'gb', 'gbc'];
     const finalSystem = validSystems.includes(system) ? system : 'gba';
     const core = req.body.core || defaultCoreForSystem(finalSystem);
-    const roomName = (req.body.name || '').trim().slice(0, 60) || path.basename(req.file.originalname, path.extname(req.file.originalname));
+    const roomName = (req.body.name || '').trim().slice(0, 60) || path.basename(originalName, path.extname(originalName));
     const createdBy = authUser.username;
 
     const id = generateRoomId();
-    const gameCode = finalSystem === 'gba' ? readGbaGameCode(req.file.path) : null;
-    const ptrCandidates = finalSystem === 'gba' ? scanGbaSaveBlockCandidates(req.file.path) : [];
+    const gameCode = req.file && finalSystem === 'gba' ? readGbaGameCode(req.file.path) : null;
+    const ptrCandidates = req.file && finalSystem === 'gba' ? scanGbaSaveBlockCandidates(req.file.path) : [];
 
-    if (romsBucket) {
+    if (req.file && romsBucket) {
       try {
         await uploadRomToGridFS(req.file.path, req.file.filename);
       } catch (gridErr) {
@@ -567,6 +600,11 @@ app.post('/api/rooms', uploadRom.single('rom'), async (req, res) => {
       }
     }
 
+    const ext = path.extname(originalName).toLowerCase() || `.${finalSystem}`;
+    const romFilename = req.file
+      ? req.file.filename
+      : `${Date.now()}-${sanitizeKey(path.basename(originalName, ext), 'rom')}${ext}`;
+
     const room = {
       id,
       name: roomName,
@@ -575,9 +613,10 @@ app.post('/api/rooms', uploadRom.single('rom'), async (req, res) => {
       gameCode,
       ptrCandidates,
       scanVersion: SCAN_VERSION,
-      romFilename: req.file.filename,
-      romOriginalName: req.file.originalname,
-      romSize: req.file.size,
+      romFilename,
+      romOriginalName: originalName,
+      romSize: req.file ? req.file.size : 0,
+      romUrl: req.file ? null : rawRomUrl,
       createdBy,
       createdAt: Date.now(),
     };

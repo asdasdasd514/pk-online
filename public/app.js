@@ -29,6 +29,7 @@
   const createRoomForm = document.getElementById('create-room-form');
   const dropZone = document.getElementById('drop-zone');
   const romFileInput = document.getElementById('rom-file-input');
+  const romUrlInput = document.getElementById('rom-url-input');
   const selectedFileLabel = document.getElementById('selected-file-label');
   const roomNameInput = document.getElementById('room-name-input');
   const systemSelect = document.getElementById('system-select');
@@ -313,17 +314,49 @@
     if (e.dataTransfer.files[0]) handleSelectedFile(e.dataTransfer.files[0]);
   });
 
+  if (romUrlInput) {
+    romUrlInput.addEventListener('input', () => {
+      const val = romUrlInput.value.trim();
+      if (!val) return;
+      const clean = val.split('?')[0].toLowerCase();
+      if (clean.endsWith('.nds')) {
+        systemSelect.value = 'nds';
+        updateCoreOptions('nds');
+      } else if (clean.endsWith('.gba')) {
+        systemSelect.value = 'gba';
+        updateCoreOptions('gba');
+      } else if (clean.endsWith('.gbc')) {
+        systemSelect.value = 'gbc';
+        updateCoreOptions('gbc');
+      } else if (clean.endsWith('.gb')) {
+        systemSelect.value = 'gb';
+        updateCoreOptions('gb');
+      }
+      if (!roomNameInput.value.trim()) {
+        try {
+          const fname = decodeURIComponent(val.split('?')[0].split('/').pop() || '');
+          if (fname) roomNameInput.value = fname.replace(/\.[^.]+$/, '');
+        } catch (_) {}
+      }
+    });
+  }
+
   // ---------- Create Room ----------
 
   createRoomForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (!selectedRomFile) {
-      showToast('Hãy chọn một file ROM (.gba, .nds, .gb, .gbc) trước!', 'error');
+    const romUrl = romUrlInput ? romUrlInput.value.trim() : '';
+    if (!selectedRomFile && !romUrl) {
+      showToast('Hãy chọn file ROM hoặc dán link tải ROM trước!', 'error');
       return;
     }
 
     const formData = new FormData();
-    formData.append('rom', selectedRomFile);
+    if (selectedRomFile) {
+      formData.append('rom', selectedRomFile);
+    } else {
+      formData.append('romUrl', romUrl);
+    }
     formData.append('name', roomNameInput.value.trim());
     formData.append('system', systemSelect.value);
     formData.append('core', coreSelect.value);
@@ -353,6 +386,7 @@
         showToast(`Đã tạo phòng ${room.name} (${room.id})!`, 'success');
         selectedRomFile = null;
         romFileInput.value = '';
+        if (romUrlInput) romUrlInput.value = '';
         selectedFileLabel.textContent = 'Chưa chọn file (tối đa 512MB)';
         roomNameInput.value = '';
         enterRoom(room.id);
@@ -424,7 +458,7 @@
               <div class="room-item-title">${escapeHtml(r.name)}</div>
               <div class="room-item-meta">
                 <span>Mã: <strong>${escapeHtml(r.id)}</strong></span>
-                <span>${formatBytes(r.romSize)}</span>
+                <span>${r.romSize ? formatBytes(r.romSize) : 'Link ROM'}</span>
               </div>
             </div>
             <div class="room-item-actions">
