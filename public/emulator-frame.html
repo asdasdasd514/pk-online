@@ -1405,6 +1405,7 @@
     // =========================================================================
 
     let lastSaveChecksum = '';
+    let serverSaveLoaded = false;
 
     function computeQuickHash(bytes) {
       let h = 2166136261;
@@ -1413,6 +1414,18 @@
         h = Math.imul(h, 16777619);
       }
       return `${bytes.length}:${h >>> 0}`;
+    }
+
+    function isBlankSave(bytes) {
+      if (!bytes || bytes.length === 0) return true;
+      // Ignore trailing 128 bytes in case of DeSmuME .dsv footer
+      const checkLen = bytes.length > 512 ? bytes.length - 128 : bytes.length;
+      let first = bytes[0];
+      if (first !== 0x00 && first !== 0xff) return false;
+      for (let i = 1; i < checkLen; i++) {
+        if (bytes[i] !== first) return false;
+      }
+      return true;
     }
 
     function getSaveBytes() {
@@ -1439,7 +1452,7 @@
         if (!res.ok) return;
         const buf = await res.arrayBuffer();
         const bytes = new Uint8Array(buf);
-        if (bytes.length === 0) return;
+        if (bytes.length === 0 || isBlankSave(bytes)) return;
 
         const gm = window.EJS_emulator && window.EJS_emulator.gameManager;
         if (!gm || !gm.FS || !gm.getSaveFilePath) return;
@@ -1447,43 +1460,73 @@
         const savePath = gm.getSaveFilePath();
         const dir = savePath.substring(0, savePath.lastIndexOf('/'));
         try { gm.FS.mkdirTree(dir); } catch (_) {}
+
+        let existingHash = '';
+        try {
+          if (gm.FS.analyzePath(savePath).exists) {
+            existingHash = computeQuickHash(new Uint8Array(gm.FS.readFile(savePath)));
+          }
+        } catch (_) {}
+
+        const incomingHash = computeQuickHash(bytes);
         gm.FS.writeFile(savePath, bytes);
         if (typeof gm.loadSaveFiles === 'function') {
           gm.loadSaveFiles();
         }
-        lastSaveChecksum = computeQuickHash(bytes);
+        // NDS cores often read .dsv at boot; restart once if server save differs so Continue appears
+        if (system === 'nds' && existingHash !== incomingHash && typeof gm.restart === 'function') {
+          setTimeout(() => {
+            try { gm.restart(); } catch (_) {}
+          }, 150);
+        }
+        lastSaveChecksum = incomingHash;
       } catch (_) {}
     }
 
-    function startSilentAutoSyncSave() {
-      setInterval(async () => {
-        if (!gameReady || !roomId) return;
-        const bytes = getSaveBytes();
-        if (!bytes || bytes.length === 0) return;
-        const hash = computeQuickHash(bytes);
-        if (hash === lastSaveChecksum) return;
-        lastSaveChecksum = hash;
-        try {
-          await fetch(
-            `/api/saves/${encodeURIComponent(roomId)}/${encodeURIComponent(playerName)}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/octet-stream' },
-              body: bytes,
-            }
-          );
-        } catch (_) {}
-      }, 12000);
+    async function pushSaveToServer(bytes) {
+      if (!roomId || !bytes || isBlankSave(bytes)) return;
+      const hash = computeQuickHash(bytes);
+      if (hash === lastSaveChecksum) return;
+      lastSaveChecksum = hash;
+      try {
+        await fetch(
+          `/api/saves/${encodeURIComponent(roomId)}/${encodeURIComponent(playerName)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: bytes,
+            keepalive: true,
+          }
+        );
+      } catch (_) {}
     }
+
+    let autoSyncTimer = null;
+    function startSilentAutoSyncSave() {
+      if (autoSyncTimer) return;
+      autoSyncTimer = setInterval(() => {
+        if (!gameReady || !roomId || !serverSaveLoaded) return;
+        const bytes = getSaveBytes();
+        if (bytes) pushSaveToServer(bytes);
+      }, 8000);
+    }
+
+    window.addEventListener('pagehide', () => {
+      if (!gameReady || !roomId || !serverSaveLoaded) return;
+      const bytes = getSaveBytes();
+      if (bytes) pushSaveToServer(bytes);
+    });
 
     window.EJS_onGameStart = function () {
       gameReady = true;
       window.parent.postMessage({ type: 'emulator_ready' }, '*');
-      setTimeout(() => {
-        tryLoadServerSave();
+      if (serverSaveLoaded) return;
+      setTimeout(async () => {
+        await tryLoadServerSave();
+        serverSaveLoaded = true;
         startOverworldSyncLoop();
         startSilentAutoSyncSave();
-      }, 800);
+      }, 600);
     };
 
     const captureCanvas = document.createElement('canvas');

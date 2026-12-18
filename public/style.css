@@ -17,6 +17,8 @@
 
 html, body {
   height: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
   background: var(--bg);
   color: var(--text);
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
@@ -1431,7 +1433,7 @@ select:focus {
 @media (max-width: 960px) {
   .auth-shell { grid-template-columns: 1fr; max-width: 440px; }
   .lobby-grid { grid-template-columns: 1fr; }
-  #room-view { height: auto; min-height: 100vh; overflow: auto; }
+  #room-view { height: auto; min-height: 100vh; overflow-x: hidden; overflow-y: auto; }
   .room-body,
   .room-body.split-spectate,
   .room-body.wide-mode.split-spectate {
@@ -1446,4 +1448,29 @@ select:focus {
     border-top: 1px solid var(--border);
   }
   .sidebar { border-left: none; border-top: 1px solid var(--border); }
+}
+
+@media (max-width: 720px) {
+  .topbar { padding: 12px 14px; gap: 10px; }
+  .topbar-actions { width: 100%; justify-content: space-between; gap: 8px; }
+  .quick-join { flex: 1; min-width: 0; }
+  .quick-join input { width: 100%; min-width: 0; flex: 1; }
+  .lobby-grid { padding: 0 12px 28px; margin: 14px auto; gap: 14px; }
+  .card { padding: 14px; }
+  .card-header { flex-direction: column; align-items: stretch; gap: 10px; }
+  .rooms-header-right { width: 100%; flex-wrap: wrap; }
+  .room-search-input { width: 100% !important; flex: 1; min-width: 0; }
+  .filter-pills { flex-wrap: wrap; }
+  .rooms-list { grid-template-columns: 1fr; }
+  .room-topbar { padding: 8px 12px; gap: 8px; }
+  .room-left { width: 100%; justify-content: space-between; gap: 6px; }
+  .room-title-wrap { flex: 1; min-width: 0; }
+  .room-title-wrap h2 { max-width: 130px; font-size: 14px; }
+  .room-controls { width: 100%; justify-content: space-between; }
+  .room-controls .btn { flex: 1; font-size: 11.5px; padding: 6px 6px; white-space: nowrap; }
+  .room-body { grid-template-rows: 52vh auto; }
+  .emulator-hint { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; font-size: 11px; }
+  #world-pos-status { float: none !important; }
+  .auth-showcase { min-height: 240px; padding: 18px; }
+  .portal-visual { transform: scale(0.84); }
 }
