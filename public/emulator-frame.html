@@ -263,6 +263,10 @@
             emu.gameManager.setVariable('desmume_pointer_type', 'touch');
             emu.gameManager.setVariable('desmume_frameskip', '1');
             emu.gameManager.setVariable('desmume_internal_resolution', '256x192');
+            emu.gameManager.setVariable('desmume_advanced_timing', 'disabled');
+            emu.gameManager.setVariable('desmume_gfx_multisampling', 'disabled');
+            emu.gameManager.setVariable('desmume_gfx_texture_smoothing', 'disabled');
+            emu.gameManager.setVariable('desmume_gfx_highres_color_interpolation', 'disabled');
             emu.gameManager.setVariable('melonds_touch_mode', 'Touch');
           }
         }
@@ -271,7 +275,7 @@
           lastFastForwardState = curFF;
           if (system === 'nds' && typeof emu.gameManager.setVariable === 'function') {
             // Skip extra hidden 3D frames during 2x so game logic & audio stay smooth
-            emu.gameManager.setVariable('desmume_frameskip', curFF ? '2' : '1');
+            emu.gameManager.setVariable('desmume_frameskip', curFF ? '3' : '1');
           }
         }
         if (emu.allSettings && emu.allSettings['ff-ratio'] && emu.allSettings['ff-ratio'] !== '2.0') {
@@ -299,12 +303,17 @@
     window.EJS_backgroundBlur = false;
     window.EJS_defaultOptions = {
       'ejs_threads': supportsThreads ? 'enabled' : 'disabled',
+      'shader': 'disabled',
       'ff-ratio': '2.0',
       'lockMouse': 'disabled',
       'desmume_pointer_type': 'touch',
       'desmume_frameskip': '1',
       'desmume_num_cores': '2',
       'desmume_internal_resolution': '256x192',
+      'desmume_advanced_timing': 'disabled',
+      'desmume_gfx_multisampling': 'disabled',
+      'desmume_gfx_texture_smoothing': 'disabled',
+      'desmume_gfx_highres_color_interpolation': 'disabled',
       'melonds_touch_mode': 'Touch',
     };
 
